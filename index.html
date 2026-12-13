@@ -1282,7 +1282,7 @@
       </div>
 
       <div class="stack" style="gap:8px;">
-        <button type="button" class="btn btn-accent btn-block" id="btn-download-slip-png">Tải ảnh Phiếu báo giá (PNG)</button>
+        <button type="button" class="btn btn-accent btn-block" id="btn-download-slip-png">Xuất ảnh / Chia sẻ Zalo (iPhone)</button>
         <button type="button" class="btn btn-soft-emerald btn-block" id="btn-copy-slip-msg">Copy toàn bộ tin nhắn báo giá</button>
         <button type="button" class="btn btn-secondary btn-block" id="btn-open-customer-view">Xem giao diện Khách hàng</button>
       </div>
@@ -1349,7 +1349,7 @@
           <div id="settle-qr-note" style="font-size:12px;font-weight:700;margin-top:6px;"></div>
         </div>
 
-        <button type="button" class="btn btn-accent btn-block" id="btn-download-settle-png">Tải ảnh Phiếu Tất Toán (PNG)</button>
+        <button type="button" class="btn btn-accent btn-block" id="btn-download-settle-png">Xuất ảnh Tất Toán / Chia sẻ Zalo</button>
         <button type="button" class="btn btn-soft-emerald btn-block" id="btn-settle-mark-done">Xác nhận đã thanh toán &amp; Hoàn tất</button>
       </div>
     </div>
@@ -1391,6 +1391,32 @@
 
       <div style="margin-top:12px;display:flex;justify-content:flex-end;">
         <button type="button" class="btn btn-sm btn-accent" id="btn-copy-gas-code">Copy mã Apps Script</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 6: XEM TRƯỚC ẢNH PHIẾU (iPHONE & ZALO) ==================== -->
+  <div id="image-preview-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:440px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <div>
+          <h3 class="card-title" style="font-size:16px;">Xem trước ảnh phiếu</h3>
+          <div style="font-size:12px;color:var(--text-muted);" id="preview-modal-sub">Sẵn sàng lưu hoặc gửi Zalo</div>
+        </div>
+        <button type="button" class="btn btn-xs btn-secondary" data-close-modal="image-preview-modal">Đóng</button>
+      </div>
+
+      <div style="background:var(--accent-soft);border:1px solid #c7d2fe;border-radius:10px;padding:9px 11px;font-size:12px;color:#1e1b4b;margin-bottom:10px;line-height:1.4;">
+        <strong>Mẹo trên iPhone:</strong> Nhấn giữ vào ảnh để chọn <em>Lưu vào Ảnh</em>, hoặc bấm nút <strong>Chia sẻ</strong> bên dưới để gửi Zalo / Lưu Ảnh ngay.
+      </div>
+
+      <div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:8px;text-align:center;margin-bottom:12px;">
+        <img id="preview-generated-img" src="" alt="Ảnh phiếu Codi" style="width:100%;height:auto;border-radius:8px;display:block;margin:0 auto;box-shadow:var(--shadow-sm);" />
+      </div>
+
+      <div class="stack" style="gap:8px;">
+        <button type="button" class="btn btn-accent btn-block" id="btn-share-preview-png">Chia sẻ / Lưu vào Ảnh (iPhone &amp; Zalo)</button>
+        <button type="button" class="btn btn-secondary btn-block" id="btn-download-preview-png">Tải file PNG (Máy tính / Android)</button>
       </div>
     </div>
   </div>
@@ -1563,6 +1589,11 @@
       let pendingConfirmAction = null;
       let activePasteItemIndex = 0;
       let toastTimer = null;
+      let currentPreviewBlob = null;
+      let currentPreviewDataUrl = '';
+      let currentPreviewFilename = '';
+      let currentPreviewTitle = '';
+      let currentPreviewText = '';
 
       // ==================== STORAGE HELPERS ====================
       function loadSettings() {
@@ -1959,7 +1990,42 @@
         return `Cập nhật đơn [${order.orderCode}] - ${settings.shopName}: Đơn hàng của ${order.customerName || 'bạn'} hiện đang ở bước "${stepLabel}" (${order.trackingStep || 0}/4). Cảm ơn bạn đã tin tưởng!`;
       }
 
-      function drawSlipAndDownload(order, mode) {
+      async function fetchImageAsDataUrl(url) {
+        if (!url) return null;
+        try {
+          const res = await fetch(url, { mode: 'cors', cache: 'no-store' });
+          if (!res.ok) return null;
+          const blob = await res.blob();
+          return await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result || null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+        } catch (e) {
+          return null;
+        }
+      }
+
+      async function triggerNativeShare(blob, filename, title, text) {
+        if (!blob || !navigator.share) return false;
+        try {
+          const file = new File([blob], filename, { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: title || 'Phiếu báo giá Codi',
+              text: text || ''
+            });
+            return true;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return true;
+        }
+        return false;
+      }
+
+      async function drawSlipAndDownload(order, mode) {
         const isSettle = mode === 'settle';
         const amount = isSettle
           ? (order.remainingAmount + (Number(order.vnShip) || 0))
@@ -1968,6 +2034,8 @@
           ? buildTransferNote(order.orderCode, order.customerName, 'TAT TOAN')
           : order.transferNote;
         const qrUrl = buildVietQrUrl(amount, note);
+
+        showToast('Đang tạo ảnh phiếu kèm mã VietQR...');
 
         const items = order.items || [];
         const W = 720;
@@ -2038,7 +2106,7 @@
           });
         };
 
-        // Load thumbnails + QR gracefully
+        // Load thumbnails + convert VietQR to local Base64 Data URL first to avoid iOS CORS blanking
         const loadImg = (src, useCors) => new Promise((resolve) => {
           if (!src) return resolve(null);
           const im = new Image();
@@ -2048,82 +2116,98 @@
           im.src = src;
         });
 
-        Promise.all([
+        const qrDataUrl = await fetchImageAsDataUrl(qrUrl);
+        const [thumbs, qrImg] = await Promise.all([
           Promise.all(items.map((it) => loadImg(it.image, false))),
-          loadImg(qrUrl, true)
-        ]).then(([thumbs, qrImg]) => {
-          thumbs.forEach((im, idx) => {
-            if (im) {
-              const ry = itemStartY + idx * itemRowH + 4;
-              ctx.drawImage(im, 34, ry, 42, 42);
-            }
-          });
-          drawItemRows();
+          qrDataUrl ? loadImg(qrDataUrl, false) : loadImg(qrUrl, true)
+        ]);
 
-          let sy = itemStartY + Math.max(1, items.length) * itemRowH + 16;
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillRect(32, sy, W - 64, 136);
-          ctx.strokeStyle = '#e2e8f0';
-          ctx.strokeRect(32, sy, W - 64, 136);
-
-          ctx.fillStyle = '#475569';
-          ctx.font = '16px -apple-system, sans-serif';
-          ctx.fillText('Tổng tiền hàng:', 52, sy + 34);
-          ctx.fillStyle = '#0f172a';
-          ctx.font = 'bold 17px -apple-system, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText(formatVND(order.salePrice), W - 52, sy + 34);
-          ctx.textAlign = 'left';
-
-          ctx.fillStyle = '#475569';
-          ctx.font = '16px -apple-system, sans-serif';
-          ctx.fillText(isSettle ? 'Đã cọc / Ship VN:' : 'Còn lại sau cọc:', 52, sy + 66);
-          ctx.fillStyle = '#0f172a';
-          ctx.font = 'bold 16px -apple-system, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText(
-            isSettle ? `-${formatVND(order.depositAmount)} / +${formatVND(order.vnShip || 0)}` : formatVND(order.remainingAmount),
-            W - 52,
-            sy + 66
-          );
-          ctx.textAlign = 'left';
-
-          ctx.fillStyle = isSettle ? '#059669' : '#4f46e5';
-          ctx.font = 'bold 20px -apple-system, sans-serif';
-          ctx.fillText(isSettle ? 'CẦN TẤT TOÁN:' : `TIỀN CỌC (${order.depositPct}%):`, 52, sy + 108);
-          ctx.textAlign = 'right';
-          ctx.fillText(formatVND(amount), W - 52, sy + 108);
-          ctx.textAlign = 'left';
-
-          sy += 164;
-          ctx.fillStyle = '#334155';
-          ctx.font = 'bold 15px -apple-system, sans-serif';
-          ctx.fillText(`Ngân hàng: ${settings.bankId} - ${settings.bankNumber || '(Chưa cài)'} (${settings.bankOwner || ''})`, 32, sy);
-          ctx.fillStyle = '#4f46e5';
-          ctx.fillText(`Nội dung CK: ${note}`, 32, sy + 24);
-
-          if (qrImg) {
-            ctx.drawImage(qrImg, (W - 220) / 2, sy + 40, 220, 220);
-          }
-
-          if (order.policy) {
-            ctx.fillStyle = '#64748b';
-            ctx.font = '13px -apple-system, sans-serif';
-            ctx.fillText('Lưu ý: ' + order.policy.slice(0, 88), 32, H - 22);
-          }
-
-          try {
-            const a = document.createElement('a');
-            a.download = `Codi_${isSettle ? 'TatToan' : 'BaoGia'}_${order.orderCode}.png`;
-            a.href = canvas.toDataURL('image/png');
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            showToast('Đã tải ảnh phiếu (.png)!');
-          } catch (err) {
-            showToast('Không thể xuất ảnh do giới hạn trình duyệt.', true);
+        thumbs.forEach((im, idx) => {
+          if (im) {
+            const ry = itemStartY + idx * itemRowH + 4;
+            ctx.drawImage(im, 34, ry, 42, 42);
           }
         });
+        drawItemRows();
+
+        let sy = itemStartY + Math.max(1, items.length) * itemRowH + 16;
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(32, sy, W - 64, 136);
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.strokeRect(32, sy, W - 64, 136);
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '16px -apple-system, sans-serif';
+        ctx.fillText('Tổng tiền hàng:', 52, sy + 34);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 17px -apple-system, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(formatVND(order.salePrice), W - 52, sy + 34);
+        ctx.textAlign = 'left';
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '16px -apple-system, sans-serif';
+        ctx.fillText(isSettle ? 'Đã cọc / Ship VN:' : 'Còn lại sau cọc:', 52, sy + 66);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 16px -apple-system, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(
+          isSettle ? `-${formatVND(order.depositAmount)} / +${formatVND(order.vnShip || 0)}` : formatVND(order.remainingAmount),
+          W - 52,
+          sy + 66
+        );
+        ctx.textAlign = 'left';
+
+        ctx.fillStyle = isSettle ? '#059669' : '#4f46e5';
+        ctx.font = 'bold 20px -apple-system, sans-serif';
+        ctx.fillText(isSettle ? 'CẦN TẤT TOÁN:' : `TIỀN CỌC (${order.depositPct}%):`, 52, sy + 108);
+        ctx.textAlign = 'right';
+        ctx.fillText(formatVND(amount), W - 52, sy + 108);
+        ctx.textAlign = 'left';
+
+        sy += 164;
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 15px -apple-system, sans-serif';
+        ctx.fillText(`Ngân hàng: ${settings.bankId} - ${settings.bankNumber || '(Chưa cài)'} (${settings.bankOwner || ''})`, 32, sy);
+        ctx.fillStyle = '#4f46e5';
+        ctx.fillText(`Nội dung CK: ${note}`, 32, sy + 24);
+
+        if (qrImg) {
+          ctx.drawImage(qrImg, (W - 220) / 2, sy + 40, 220, 220);
+        }
+
+        if (order.policy) {
+          ctx.fillStyle = '#64748b';
+          ctx.font = '13px -apple-system, sans-serif';
+          ctx.fillText('Lưu ý: ' + order.policy.slice(0, 88), 32, H - 22);
+        }
+
+        try {
+          const filename = `codi-${isSettle ? 'tattoan' : 'phieu'}-${order.orderCode}.png`;
+          const title = isSettle ? `Phiếu tất toán ${order.orderCode}` : `Phiếu báo giá ${order.orderCode}`;
+          const text = isSettle
+            ? `Phiếu tất toán đơn ${order.orderCode} - Cần thanh toán: ${formatVND(amount)}`
+            : `Phiếu báo giá đơn ${order.orderCode} - Tiền cọc (${order.depositPct}%): ${formatVND(amount)}`;
+
+          const dataUrl = canvas.toDataURL('image/png');
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+
+          currentPreviewBlob = blob;
+          currentPreviewDataUrl = dataUrl;
+          currentPreviewFilename = filename;
+          currentPreviewTitle = title;
+          currentPreviewText = text;
+
+          // Luôn mở Modal Xem trước ảnh để người dùng iPhone có thể nhấn giữ Lưu vào Ảnh hoặc bấm Chia sẻ lại bất kỳ lúc nào
+          document.getElementById('preview-generated-img').src = dataUrl;
+          document.getElementById('preview-modal-sub').textContent = `${title} • ${order.customerName || 'Khách lẻ'}`;
+          openModal('image-preview-modal');
+
+          // Tự động bật bảng Chia sẻ gốc của iPhone/Android (nếu trình duyệt hỗ trợ)
+          await triggerNativeShare(blob, filename, title, text);
+        } catch (err) {
+          showToast('Không thể xuất ảnh do giới hạn trình duyệt.', true);
+        }
       }
 
       // ==================== MODALS: SLIP, CUSTOMER VIEW & SETTLEMENT ====================
@@ -2719,6 +2803,31 @@
         document.getElementById('btn-copy-slip-msg').addEventListener('click', () => { const o = getActiveSlip(); if (o) copyToClipboard(buildQuoteMessage(o), 'Đã copy tin nhắn báo giá!'); });
         document.getElementById('btn-download-slip-png').addEventListener('click', () => { const o = getActiveSlip(); if (o) drawSlipAndDownload(o, 'deposit'); });
         document.getElementById('btn-open-customer-view').addEventListener('click', () => { closeModal('slip-modal'); openCustomerView(activeSlipOrderId); });
+
+        // Image Preview Modal actions (iPhone Web Share + Desktop/Android PNG Download)
+        document.getElementById('btn-share-preview-png').addEventListener('click', async () => {
+          if (!currentPreviewBlob) return;
+          const shared = await triggerNativeShare(
+            currentPreviewBlob,
+            currentPreviewFilename,
+            currentPreviewTitle,
+            currentPreviewText
+          );
+          if (!shared) {
+            showToast('Thiết bị này không hỗ trợ bảng Chia sẻ, hãy bấm Tải file PNG hoặc nhấn giữ vào ảnh.');
+          }
+        });
+
+        document.getElementById('btn-download-preview-png').addEventListener('click', () => {
+          if (!currentPreviewDataUrl) return;
+          const a = document.createElement('a');
+          a.download = currentPreviewFilename || 'codi-phieu.png';
+          a.href = currentPreviewDataUrl;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          showToast('Đã tải file ảnh (.png)!');
+        });
 
         document.getElementById('cust-copy-stk').addEventListener('click', () => copyToClipboard(settings.bankNumber || '', 'Đã copy STK!'));
         document.getElementById('cust-copy-amt').addEventListener('click', () => { const o = getActiveSlip(); if (o) copyToClipboard(String(o.depositAmount), 'Đã copy số tiền!'); });

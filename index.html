@@ -17,6 +17,9 @@
   <link id="apple-touch-icon-link" rel="apple-touch-icon" sizes="180x180" href="" />
   <link id="pwa-manifest-link" rel="manifest" href="" />
 
+  <!-- Local QR Code renderer (zero CORS, works 100% offline on iOS PWA) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+
   <style>
     /* ==================== DESIGN TOKENS ==================== */
     :root {
@@ -1151,6 +1154,21 @@
                 <option value="NAB">Nam A Bank</option>
                 <option value="VBA">Agribank</option>
                 <option value="VCCB">Timo / BVBank</option>
+                <option value="SEAB">SeABank</option>
+                <option value="CAKE">Cake by VPBank</option>
+                <option value="UBANK">Ubank by VPBank</option>
+                <option value="VIETBANK">VietBank</option>
+                <option value="BAB">Bac A Bank</option>
+                <option value="ABB">ABBank</option>
+                <option value="KLB">KienlongBank</option>
+                <option value="PGB">PGBank</option>
+                <option value="BVB">BaoViet Bank</option>
+                <option value="SGICB">SaigonBank</option>
+                <option value="VAB">VietABank</option>
+                <option value="NCB">NCB</option>
+                <option value="PVCB">PVcomBank</option>
+                <option value="WVN">Woori Bank</option>
+                <option value="SHBVN">Shinhan Bank</option>
               </select>
             </div>
             <div class="field">
@@ -1742,14 +1760,130 @@
         return `${prefix || 'COC'} ${orderCode}${cleanName ? ' ' + cleanName : ''}`.trim();
       }
 
-      function buildVietQrUrl(amount, addInfo) {
-        if (!settings.bankNumber || !settings.bankId || amount <= 0) return '';
-        const bank = encodeURIComponent(settings.bankId.trim());
-        const acc = encodeURIComponent(settings.bankNumber.trim());
-        const amt = Math.round(amount);
-        const info = encodeURIComponent(addInfo || '');
-        const owner = encodeURIComponent((settings.bankOwner || '').trim());
-        return `https://img.vietqr.io/image/${bank}-${acc}-compact2.png?amount=${amt}&addInfo=${info}&accountName=${owner}`;
+      // ==================== LOCAL VIETQR (NAPAS 247 / EMVCO) GENERATOR ====================
+      const BANK_BINS = {
+        VCB: '970436',
+        TCB: '970407',
+        MB: '970422',
+        ACB: '970416',
+        BIDV: '970418',
+        ICB: '970415',
+        VPB: '970432',
+        TPB: '970423',
+        STB: '970403',
+        VBA: '970405',
+        VIB: '970441',
+        HDB: '970437',
+        SHB: '970443',
+        MSB: '970426',
+        OCB: '970448',
+        SEAB: '970440',
+        EIB: '970431',
+        LPB: '970449',
+        NAB: '970428',
+        VCCB: '970454',
+        CAKE: '546034',
+        UBANK: '546035',
+        VIETBANK: '970433',
+        BAB: '970409',
+        ABB: '970425',
+        KLB: '970452',
+        PGB: '970430',
+        BVB: '970438',
+        SGICB: '970400',
+        VAB: '970427',
+        NCB: '970419',
+        PVCB: '970412',
+        WVN: '970457',
+        SHBVN: '970424'
+      };
+
+      function emvTlv(tag, val) {
+        const s = String(val || '');
+        return tag + String(s.length).padStart(2, '0') + s;
+      }
+
+      function crc16Ccitt(str) {
+        let crc = 0xFFFF;
+        for (let i = 0; i < str.length; i++) {
+          crc ^= (str.charCodeAt(i) << 8);
+          for (let j = 0; j < 8; j++) {
+            crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+            crc &= 0xFFFF;
+          }
+        }
+        return crc.toString(16).toUpperCase().padStart(4, '0');
+      }
+
+      function buildVietQrPayload(bankId, accountNumber, amount, addInfo) {
+        const bin = BANK_BINS[String(bankId || '').trim().toUpperCase()];
+        const cleanAcc = String(accountNumber || '').replace(/\s+/g, '');
+        if (!bin || !cleanAcc) return '';
+
+        const roundedAmt = Math.max(0, Math.round(Number(amount) || 0));
+        const cleanNote = removeDiacritics(addInfo || '').slice(0, 50);
+
+        const consumerInfo = emvTlv('00', bin) + emvTlv('01', cleanAcc);
+        const merchantAccount =
+          emvTlv('00', 'A000000727') +
+          emvTlv('01', consumerInfo) +
+          emvTlv('02', 'QRIBFTTA');
+
+        let payload = '';
+        payload += emvTlv('00', '01');
+        payload += emvTlv('01', roundedAmt > 0 ? '12' : '11');
+        payload += emvTlv('38', merchantAccount);
+        payload += emvTlv('53', '704');
+        if (roundedAmt > 0) {
+          payload += emvTlv('54', String(roundedAmt));
+        }
+        payload += emvTlv('58', 'VN');
+        if (cleanNote) {
+          payload += emvTlv('62', emvTlv('08', cleanNote));
+        }
+        payload += '6304';
+        payload += crc16Ccitt(payload);
+        return payload;
+      }
+
+      async function generateLocalVietQrDataUrl(amount, addInfo) {
+        if (!settings.bankNumber || !settings.bankId) return '';
+        const payload = buildVietQrPayload(settings.bankId, settings.bankNumber, amount, addInfo);
+        if (!payload || typeof QRCode === 'undefined') return '';
+        try {
+          return await QRCode.toDataURL(payload, {
+            errorCorrectionLevel: 'M',
+            margin: 2,
+            width: 360,
+            color: { dark: '#0f172a', light: '#ffffff' }
+          });
+        } catch (e) {
+          return '';
+        }
+      }
+
+      function renderQrIntoImage(imgEl, emptyEl, amount, addInfo) {
+        if (!imgEl) return;
+        const reqId = String(Date.now() + Math.random());
+        imgEl.dataset.qrReqId = reqId;
+
+        if (!settings.bankNumber || !settings.bankId || amount <= 0) {
+          imgEl.classList.add('hidden');
+          if (emptyEl) emptyEl.classList.remove('hidden');
+          return;
+        }
+
+        generateLocalVietQrDataUrl(amount, addInfo).then((dataUrl) => {
+          if (imgEl.dataset.qrReqId !== reqId) return;
+          if (dataUrl) {
+            imgEl.src = dataUrl;
+            imgEl.classList.remove('hidden');
+            if (emptyEl) emptyEl.classList.add('hidden');
+          } else {
+            imgEl.classList.add('hidden');
+            if (emptyEl) emptyEl.classList.remove('hidden');
+          }
+        });
       }
 
       function resizeImageToDataUrl(file, cb) {
@@ -1926,18 +2060,10 @@
         const code = (document.getElementById('calc-order-code').value || '').trim() || generateOrderCode();
         const cust = document.getElementById('calc-customer').value.trim();
         const note = buildTransferNote(code, cust, 'COC');
-        const qrUrl = buildVietQrUrl(s.depositAmount, note);
 
         const qrImg = document.getElementById('live-qr-img');
         const qrEmpty = document.getElementById('live-qr-empty');
-        if (qrUrl) {
-          qrImg.src = qrUrl;
-          qrImg.classList.remove('hidden');
-          qrEmpty.classList.add('hidden');
-        } else {
-          qrImg.classList.add('hidden');
-          qrEmpty.classList.remove('hidden');
-        }
+        renderQrIntoImage(qrImg, qrEmpty, s.depositAmount, note);
       }
 
       function enforceDepositFloor(showWarn) {
@@ -2033,18 +2159,19 @@
         const note = isSettle
           ? buildTransferNote(order.orderCode, order.customerName, 'TAT TOAN')
           : order.transferNote;
-        const qrUrl = buildVietQrUrl(amount, note);
 
         showToast('Đang tạo ảnh phiếu kèm mã VietQR...');
 
         const items = order.items || [];
         const W = 720;
         const itemRowH = 52;
-        const H = 680 + Math.max(1, items.length) * itemRowH;
+        const H = 760 + Math.max(1, items.length) * itemRowH;
+        const scale = 2; // High-DPI 2x for crisp text & QR on iPhone Retina
         const canvas = document.createElement('canvas');
-        canvas.width = W;
-        canvas.height = H;
+        canvas.width = W * scale;
+        canvas.height = H * scale;
         const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
 
         // Background
         ctx.fillStyle = '#ffffff';
@@ -2070,7 +2197,14 @@
         ctx.fillText(`Khách hàng: ${order.customerName || 'Khách lẻ'}`, 32, y);
         ctx.fillStyle = '#64748b';
         ctx.font = '14px -apple-system, sans-serif';
-        ctx.fillText(`Ngày tạo: ${formatDateTime(order.createdAt)}   |   ${order.eta || ''}`, 32, y + 24);
+        const metaParts = [`Ngày tạo: ${formatDateTime(order.createdAt)}`];
+        if (order.customerPhone && order.customerPhone.trim()) {
+          metaParts.push(`SĐT: ${order.customerPhone.trim()}`);
+        }
+        if (order.eta && order.eta.trim()) {
+          metaParts.push(order.eta.trim());
+        }
+        ctx.fillText(metaParts.join('   |   '), 32, y + 24);
 
         y += 50;
         ctx.strokeStyle = '#e2e8f0';
@@ -2106,20 +2240,19 @@
           });
         };
 
-        // Load thumbnails + convert VietQR to local Base64 Data URL first to avoid iOS CORS blanking
-        const loadImg = (src, useCors) => new Promise((resolve) => {
+        // Load thumbnails + generate 100% local VietQR Data URL (ZERO CORS, instant on iOS)
+        const loadImg = (src) => new Promise((resolve) => {
           if (!src) return resolve(null);
           const im = new Image();
-          if (useCors) im.crossOrigin = 'anonymous';
           im.onload = () => resolve(im);
           im.onerror = () => resolve(null);
           im.src = src;
         });
 
-        const qrDataUrl = await fetchImageAsDataUrl(qrUrl);
+        const localQrDataUrl = await generateLocalVietQrDataUrl(amount, note);
         const [thumbs, qrImg] = await Promise.all([
-          Promise.all(items.map((it) => loadImg(it.image, false))),
-          qrDataUrl ? loadImg(qrDataUrl, false) : loadImg(qrUrl, true)
+          Promise.all(items.map((it) => loadImg(it.image))),
+          loadImg(localQrDataUrl)
         ]);
 
         thumbs.forEach((im, idx) => {
@@ -2165,16 +2298,39 @@
         ctx.fillText(formatVND(amount), W - 52, sy + 108);
         ctx.textAlign = 'left';
 
-        sy += 164;
-        ctx.fillStyle = '#334155';
+        // Framed VietQR payment card
+        sy += 156;
+        const cardH = 326;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(32, sy, W - 64, cardH);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(32, sy, W - 64, cardH);
+
+        ctx.fillStyle = '#0f172a';
         ctx.font = 'bold 15px -apple-system, sans-serif';
-        ctx.fillText(`Ngân hàng: ${settings.bankId} - ${settings.bankNumber || '(Chưa cài)'} (${settings.bankOwner || ''})`, 32, sy);
-        ctx.fillStyle = '#4f46e5';
-        ctx.fillText(`Nội dung CK: ${note}`, 32, sy + 24);
+        ctx.textAlign = 'center';
+        ctx.fillText('QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN', W / 2, sy + 28);
 
         if (qrImg) {
-          ctx.drawImage(qrImg, (W - 220) / 2, sy + 40, 220, 220);
+          ctx.drawImage(qrImg, (W - 216) / 2, sy + 40, 216, 216);
+        } else {
+          ctx.fillStyle = '#64748b';
+          ctx.font = '13px -apple-system, sans-serif';
+          ctx.fillText('(Chưa cài đặt số tài khoản ngân hàng)', W / 2, sy + 148);
         }
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 15px -apple-system, sans-serif';
+        ctx.fillText(
+          `${settings.bankId} - ${settings.bankNumber || '(Chưa cài)'}${settings.bankOwner ? ' • ' + settings.bankOwner : ''}`,
+          W / 2,
+          sy + 282
+        );
+        ctx.fillStyle = isSettle ? '#059669' : '#4f46e5';
+        ctx.font = 'bold 14px -apple-system, sans-serif';
+        ctx.fillText(`Nội dung CK: ${note}`, W / 2, sy + 306);
+        ctx.textAlign = 'left';
 
         if (order.policy) {
           ctx.fillStyle = '#64748b';
@@ -2219,14 +2375,8 @@
         document.getElementById('slip-modal-title').textContent = `Phiếu báo giá ${order.orderCode}`;
         document.getElementById('slip-modal-sub').textContent = `${order.customerName || 'Khách lẻ'} • Tổng ${formatVND(order.salePrice)}`;
 
-        const qrUrl = buildVietQrUrl(order.depositAmount, order.transferNote);
         const img = document.getElementById('slip-qr-img');
-        if (qrUrl) {
-          img.src = qrUrl;
-          img.classList.remove('hidden');
-        } else {
-          img.classList.add('hidden');
-        }
+        renderQrIntoImage(img, null, order.depositAmount, order.transferNote);
         document.getElementById('slip-qr-info').textContent = `Cọc ${order.depositPct}%: ${formatVND(order.depositAmount)} • ND: ${order.transferNote}`;
         openModal('slip-modal');
       }
@@ -2257,14 +2407,8 @@
           <div class="summary-row"><span>Còn lại sau cọc</span><strong>${formatVND(order.remainingAmount)}</strong></div>
         `;
 
-        const qrUrl = buildVietQrUrl(order.depositAmount, order.transferNote);
         const img = document.getElementById('cust-qr-img');
-        if (qrUrl) {
-          img.src = qrUrl;
-          img.classList.remove('hidden');
-        } else {
-          img.classList.add('hidden');
-        }
+        renderQrIntoImage(img, null, order.depositAmount, order.transferNote);
         document.getElementById('cust-qr-note').textContent = `${settings.bankId} - ${settings.bankNumber || '(Chưa cài)'} • ND: ${order.transferNote}`;
         document.getElementById('cust-policy-box').textContent = order.policy || '';
         openModal('customer-modal');
@@ -2290,14 +2434,8 @@
         document.getElementById('settle-total').textContent = formatVND(total);
 
         const note = buildTransferNote(order.orderCode, order.customerName, 'TAT TOAN');
-        const qrUrl = buildVietQrUrl(total, note);
         const img = document.getElementById('settle-qr-img');
-        if (qrUrl) {
-          img.src = qrUrl;
-          img.classList.remove('hidden');
-        } else {
-          img.classList.add('hidden');
-        }
+        renderQrIntoImage(img, null, total, note);
         document.getElementById('settle-qr-note').textContent = `Số tiền: ${formatVND(total)} • ND: ${note}`;
       }
 

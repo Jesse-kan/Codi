@@ -1,0 +1,1816 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Codi Studio" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <title>Codi Studio — Trợ lý Tuyến đồ &amp; Tự động đăng bài</title>
+
+  <!-- Google Fonts: Be Vietnam Pro & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              dark: '#0F172A',
+              indigo: '#4F46E5',
+              emerald: '#10B981',
+              surface: '#F8FAFC',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: #E2E8F0;
+      color: #0F172A;
+      font-family: 'Be Vietnam Pro', 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    /* Mobile-first centered app shell on desktop */
+    .app-shell {
+      max-width: 430px;
+      margin: 0 auto;
+      min-height: 100vh;
+      background-color: #F8FAFC;
+      position: relative;
+      box-shadow: 0 20px 60px -15px rgba(15, 23, 42, 0.18);
+      padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    }
+
+    @media (max-width: 440px) {
+      body {
+        background-color: #F8FAFC;
+      }
+      .app-shell {
+        max-width: 100%;
+        box-shadow: none;
+      }
+    }
+
+    /* Hide scrollbars for horizontal chip strips */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Subtle fade-in for screens and tone swap */
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-screen {
+      animation: fadeSlideUp 0.22s ease-out;
+    }
+
+    @keyframes tonePulse {
+      0% { background-color: #EEF2FF; }
+      100% { background-color: #FFFFFF; }
+    }
+    .tone-flash {
+      animation: tonePulse 0.55s ease-out;
+    }
+
+    /* Bottom sheet modal animation */
+    @keyframes sheetUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .sheet-animate {
+      animation: sheetUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Custom toggle switch */
+    .toggle-checkbox:checked {
+      right: 0;
+      border-color: #4F46E5;
+    }
+    .toggle-checkbox:checked + .toggle-label {
+      background-color: #4F46E5;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-[396px] pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- ==================== MAIN APP SHELL ==================== -->
+  <div class="app-shell flex flex-col">
+
+    <!-- Top Brand Strip -->
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-900 to-indigo-600 flex items-center justify-center shadow-sm">
+          <i data-lucide="sparkles" class="w-4 h-4 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">Codi Studio</h1>
+          <p id="header-shop-subtitle" class="text-[11px] font-medium text-slate-500 mt-0.5">Tiệm Đồ Tối Giản</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button" onclick="switchTab('settings')" id="header-n8n-status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
+          <span id="header-n8n-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span id="header-n8n-text">Chế độ Demo</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== TAB 1: KHO ĐỒ ==================== -->
+    <section id="tab-vault" class="tab-screen p-4 space-y-4 animate-screen">
+      <!-- Screen Header -->
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-extrabold text-slate-900">Kho đồ</h2>
+          <p id="vault-count-label" class="text-xs text-slate-500">0 sản phẩm sẵn sàng lên bài</p>
+        </div>
+        <button type="button" onclick="openAddProductModal()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          Thêm món
+        </button>
+      </div>
+
+      <!-- Prominent AI Action Banner -->
+      <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-slate-900 p-4 text-white shadow-md">
+        <div class="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-white/10 blur-xl pointer-events-none"></div>
+        <div class="flex items-start justify-between gap-3">
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider bg-white/15 px-2 py-0.5 rounded-full text-indigo-100">
+              <i data-lucide="wand-2" class="w-3 h-3"></i>
+              Trợ lý AI tuần này
+            </div>
+            <h3 class="text-sm font-bold leading-snug">Gom tuyến đồ &amp; viết sẵn bài đăng cả tuần</h3>
+            <p class="text-[11px] text-indigo-100/90 leading-relaxed">Tự phân loại gu đồ trong kho, viết caption đúng giọng shop và gợi ý khung giờ vàng.</p>
+          </div>
+        </div>
+        <button type="button" onclick="runAiWeeklyGenerator()" class="mt-3 w-full bg-white hover:bg-indigo-50 active:scale-[0.99] text-indigo-700 font-bold text-xs py-2.5 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 transition">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          AI Lên tuyến &amp; viết bài tuần này
+        </button>
+      </div>
+
+      <!-- Horizontal Filter Chips for Tuyến đồ -->
+      <div id="vault-filter-chips" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+
+      <!-- 2-Column Product Grid -->
+      <div id="vault-product-grid" class="grid grid-cols-2 gap-3"></div>
+    </section>
+
+    <!-- ==================== TAB 2: DUYỆT BÀI ==================== -->
+    <section id="tab-drafts" class="tab-screen hidden p-4 space-y-4 animate-screen">
+      <!-- Screen Header -->
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-extrabold text-slate-900">Duyệt bài AI</h2>
+          <p id="drafts-subtitle" class="text-xs text-slate-500">0 bài nháp chờ duyệt 1 chạm</p>
+        </div>
+        <button type="button" onclick="runAiWeeklyGenerator()" class="inline-flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold px-3 py-2 rounded-xl transition">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          Viết thêm
+        </button>
+      </div>
+
+      <!-- Channel Filter Pills -->
+      <div id="draft-channel-filters" class="flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
+
+      <!-- Vertical List of Interactive Draft Cards -->
+      <div id="drafts-list" class="space-y-3.5"></div>
+    </section>
+
+    <!-- ==================== TAB 3: LỊCH ĐĂNG ==================== -->
+    <section id="tab-schedule" class="tab-screen hidden p-4 space-y-4 animate-screen">
+      <!-- Screen Header -->
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-extrabold text-slate-900">Lịch đăng 7 ngày</h2>
+          <p id="schedule-subtitle" class="text-xs text-slate-500">Tự động đăng đúng khung giờ vàng</p>
+        </div>
+        <button type="button" onclick="resetScheduleDayFilter()" id="btn-show-all-days" class="hidden text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1.5 rounded-lg">
+          Xem cả tuần
+        </button>
+      </div>
+
+      <!-- Horizontal 7-Day Calendar Strip -->
+      <div id="calendar-strip" class="grid grid-cols-7 gap-1.5 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-sm"></div>
+
+      <!-- Status Summary Pills -->
+      <div id="schedule-status-pills" class="flex items-center gap-2"></div>
+
+      <!-- Scheduled Timeline Cards -->
+      <div id="schedule-list" class="space-y-3"></div>
+    </section>
+
+    <!-- ==================== TAB 4: CÀI ĐẶT ==================== -->
+    <section id="tab-settings" class="tab-screen hidden p-4 space-y-4 animate-screen">
+      <div>
+        <h2 class="text-lg font-extrabold text-slate-900">Cài đặt DNA Shop</h2>
+        <p class="text-xs text-slate-500">Thiết lập 1 lần để AI viết đúng gu &amp; tự động đăng</p>
+      </div>
+
+      <form id="settings-form" class="space-y-4" onsubmit="saveSettingsForm(event)">
+        <!-- Section 1: DNA Shop -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5 shadow-sm">
+          <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <i data-lucide="dna" class="w-4 h-4 text-indigo-600"></i>
+            <h3 class="text-sm font-bold text-slate-900">1. DNA Shop (Thiết lập 1 lần)</h3>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">n8n Production Webhook URL</label>
+            <div class="flex gap-2">
+              <input type="url" id="set-webhook" class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="https://jessekan.app.n8n.cloud/webhook/codi-studio" />
+              <button type="button" id="btn-test-webhook" onclick="testWebhookConnection()" class="shrink-0 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1">
+                Test
+              </button>
+            </div>
+            <p class="text-[10px] text-slate-500 mt-1">Đã điền sẵn webhook Production. Bấm Test để kiểm tra kết nối.</p>
+          </div>
+
+          <div>
+            <label for="set-shop-name" class="block text-xs font-bold text-slate-700 mb-1">Tên shop</label>
+            <input type="text" id="set-shop-name" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Ngành hàng chính</label>
+            <select id="set-industry" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+              <option value="Thời trang Nam / Unisex">Thời trang Nam / Unisex</option>
+              <option value="Thời trang Nữ">Thời trang Nữ</option>
+              <option value="Giày dép & Phụ kiện">Giày dép &amp; Phụ kiện</option>
+              <option value="Order Taobao / 1688">Order Taobao / 1688</option>
+              <option value="Mỹ phẩm & Làm đẹp">Mỹ phẩm &amp; Làm đẹp</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Gu sản phẩm (chọn nhiều)</label>
+            <div id="set-style-chips" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Giọng văn AI mặc định</label>
+            <div id="set-tone-cards" class="space-y-2"></div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Câu kêu gọi hành động (CTA) cuối bài</label>
+            <textarea id="set-cta" rows="2" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="VD: Nhắn tin trực tiếp để shop tư vấn size nhé!"></textarea>
+          </div>
+        </div>
+
+        <!-- Section 2: Pricing Formula -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5 shadow-sm">
+          <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <i data-lucide="calculator" class="w-4 h-4 text-emerald-600"></i>
+            <h3 class="text-sm font-bold text-slate-900">2. Công thức tính giá bán nhanh</h3>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Tỷ giá (VNĐ / tệ)</label>
+              <input type="number" id="set-rate" step="10" min="1" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Lãi cộng thêm (VNĐ)</label>
+              <input type="number" id="set-markup" step="10000" min="0" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-500">Tự động gợi ý giá bán lẻ khi bạn thả đồ vào Kho (làm tròn nghìn).</p>
+        </div>
+
+        <!-- Section 3: n8n & Social Channels -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5 shadow-sm">
+          <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <i data-lucide="webhook" class="w-4 h-4 text-indigo-600"></i>
+            <h3 class="text-sm font-bold text-slate-900">3. Tự động hóa &amp; Kênh đăng</h3>
+          </div>
+
+          <div class="space-y-2.5 pt-1">
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white flex items-center justify-center font-bold text-xs">IG</div>
+                <div>
+                  <div class="text-xs font-bold text-slate-900">Instagram</div>
+                  <div id="status-txt-ig" class="text-[10px] font-semibold text-emerald-600">Đã kết nối</div>
+                </div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="toggle-ig" class="sr-only peer" onchange="updateChannelStatusLabels()" />
+                <div class="w-10 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs">@</div>
+                <div>
+                  <div class="text-xs font-bold text-slate-900">Threads</div>
+                  <div id="status-txt-threads" class="text-[10px] font-semibold text-emerald-600">Đã kết nối</div>
+                </div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="toggle-threads" class="sr-only peer" onchange="updateChannelStatusLabels()" />
+                <div class="w-10 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs">FB</div>
+                <div>
+                  <div class="text-xs font-bold text-slate-900">Facebook Page</div>
+                  <div id="status-txt-fb" class="text-[10px] font-semibold text-slate-400">Chưa kết nối</div>
+                </div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="toggle-fb" class="sr-only peer" onchange="updateChannelStatusLabels()" />
+                <div class="w-10 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm py-3.5 rounded-2xl shadow-md flex items-center justify-center gap-2 transition">
+          <i data-lucide="save" class="w-4 h-4"></i>
+          Lưu cài đặt
+        </button>
+
+        <button type="button" onclick="resetDemoData()" class="w-full bg-transparent text-slate-400 hover:text-rose-500 font-semibold text-xs py-2 transition">
+          Khôi phục dữ liệu mẫu ban đầu
+        </button>
+      </form>
+    </section>
+
+    <!-- ==================== FIXED BOTTOM NAVIGATION ==================== -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] grid grid-cols-4 gap-1">
+      <button type="button" data-tab-btn="vault" onclick="switchTab('vault')" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-indigo-600 bg-indigo-50/80 transition">
+        <i data-lucide="shirt" class="w-5 h-5"></i>
+        <span class="text-[11px] font-bold">Kho đồ</span>
+      </button>
+
+      <button type="button" data-tab-btn="drafts" onclick="switchTab('drafts')" class="nav-tab-btn relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
+        <div class="relative">
+          <i data-lucide="sparkles" class="w-5 h-5"></i>
+          <span id="drafts-nav-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm">0</span>
+        </div>
+        <span class="text-[11px] font-bold">Duyệt bài</span>
+      </button>
+
+      <button type="button" data-tab-btn="schedule" onclick="switchTab('schedule')" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
+        <i data-lucide="calendar" class="w-5 h-5"></i>
+        <span class="text-[11px] font-bold">Lịch đăng</span>
+      </button>
+
+      <button type="button" data-tab-btn="settings" onclick="switchTab('settings')" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
+        <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+        <span class="text-[11px] font-bold">Cài đặt</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL 1: THÊM MÓN (BOTTOM SHEET) ==================== -->
+  <div id="modal-add-product" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end justify-center">
+    <div class="sheet-animate bg-white w-full max-w-[430px] rounded-t-3xl p-5 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">Thêm món vào Kho đồ</h3>
+          <p class="text-[11px] text-slate-500">Thả ảnh hoặc dán link Taobao/1688</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-add-product')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:text-slate-900">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="add-product-form" class="space-y-3.5" onsubmit="handleAddProduct(event)">
+        <!-- Image Upload Box -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">Ảnh sản phẩm (tùy chọn)</label>
+          <label class="relative flex flex-col items-center justify-center w-full h-32 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100/70 cursor-pointer overflow-hidden transition">
+            <div id="upload-placeholder" class="flex flex-col items-center text-slate-400">
+              <i data-lucide="image-plus" class="w-6 h-6 mb-1 text-indigo-500"></i>
+              <span class="text-xs font-semibold text-slate-600">Chọn ảnh từ máy</span>
+              <span class="text-[10px] text-slate-400 mt-0.5">Hoặc bỏ trống để dùng hình minh họa</span>
+            </div>
+            <img id="upload-preview-img" src="" alt="Preview" class="hidden w-full h-full object-cover" />
+            <input type="file" id="prod-image-input" accept="image/*" class="hidden" onchange="handleProductImageSelect(event)" />
+          </label>
+        </div>
+
+        <!-- Link Paste -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Hoặc dán link sản phẩm (Taobao / 1688)</label>
+          <input type="url" id="prod-link" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="https://item.taobao.com/..." />
+        </div>
+
+        <!-- Product Name -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Tên sản phẩm *</label>
+          <input type="text" id="prod-name" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="VD: Áo khoác Bomber kaki tối giản" />
+        </div>
+
+        <!-- Import Price + Currency -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Giá nhập *</label>
+            <input type="number" id="prod-import-price" required min="1" step="any" oninput="updateSuggestedSellPrice()" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="VD: 85 hoặc 280000" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Đơn vị</label>
+            <select id="prod-currency" onchange="updateSuggestedSellPrice()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2.5 text-sm bg-white font-semibold">
+              <option value="CNY">Tệ (CNY)</option>
+              <option value="VND">VNĐ</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Live Suggested Selling Price Box -->
+        <div class="flex items-center justify-between bg-emerald-50 border border-emerald-200/70 rounded-xl px-3.5 py-2.5">
+          <span class="text-xs font-semibold text-emerald-800">Giá bán gợi ý:</span>
+          <span id="suggested-sell-price" class="text-sm font-extrabold text-emerald-700">0đ</span>
+        </div>
+
+        <!-- Line Selector -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Tuyến đồ</label>
+          <select id="prod-line" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+            <option value="Chưa phân loại">✨ Để AI tự xếp tuyến đồ</option>
+            <option value="Tuyến Đi Làm">Tuyến Đi Làm</option>
+            <option value="Tuyến Cafe Cuối Tuần">Tuyến Cafe Cuối Tuần</option>
+            <option value="Tuyến Tối Giản">Tuyến Tối Giản</option>
+          </select>
+        </div>
+
+        <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm py-3 rounded-xl shadow-sm transition">
+          Lưu vào Kho đồ
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: CHI TIẾT SẢN PHẨM ==================== -->
+  <div id="modal-product-detail" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end justify-center">
+    <div class="sheet-animate bg-white w-full max-w-[430px] rounded-t-3xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <span id="detail-line-badge" class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">Tuyến đồ</span>
+        <button type="button" onclick="closeModal('modal-product-detail')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="detail-img-wrap" class="w-full h-48 rounded-2xl overflow-hidden bg-slate-100 flex items-center justify-center"></div>
+      <div>
+        <div class="flex items-center gap-2 mb-1">
+          <span id="detail-source-tag" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">Taobao</span>
+        </div>
+        <h3 id="detail-name" class="text-base font-extrabold text-slate-900"></h3>
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+            <div class="text-[10px] text-slate-500 font-semibold">Giá nhập quy đổi</div>
+            <div id="detail-import" class="text-sm font-bold text-slate-700 mt-0.5"></div>
+          </div>
+          <div class="bg-emerald-50 rounded-xl p-2.5 border border-emerald-100">
+            <div class="text-[10px] text-emerald-700 font-semibold">Giá bán dự kiến</div>
+            <div id="detail-sell" class="text-sm font-extrabold text-emerald-700 mt-0.5"></div>
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" id="btn-delete-product" class="flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          Xóa khỏi kho
+        </button>
+        <button type="button" onclick="closeModal('modal-product-detail')" class="flex-1 bg-slate-900 text-white font-bold text-xs py-3 rounded-xl">
+          Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: AI PROCESSING OVERLAY ==================== -->
+  <div id="modal-ai-loading" class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-6">
+    <div class="bg-white w-full max-w-[330px] rounded-3xl p-6 text-center shadow-2xl space-y-4">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 flex items-center justify-center">
+        <i data-lucide="sparkles" class="w-7 h-7 text-indigo-600 animate-spin"></i>
+      </div>
+      <div>
+        <h3 class="text-base font-extrabold text-slate-900">AI đang làm việc...</h3>
+        <p id="ai-loading-step" class="text-xs font-medium text-indigo-600 mt-1">Đang phân tích hình ảnh...</p>
+      </div>
+      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+        <div id="ai-loading-bar" class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: 15%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: ĐỔI GIỜ ĐĂNG ==================== -->
+  <div id="modal-edit-time" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end justify-center">
+    <div class="sheet-animate bg-white w-full max-w-[430px] rounded-t-3xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-slate-900">Đổi lịch đăng bài</h3>
+        <button type="button" onclick="closeModal('modal-edit-time')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Chọn ngày trong tuần</label>
+          <select id="edit-post-day" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+            <option value="0">Thứ 2 (T2)</option>
+            <option value="1">Thứ 3 (T3)</option>
+            <option value="2">Thứ 4 (T4)</option>
+            <option value="3">Thứ 5 (T5)</option>
+            <option value="4">Thứ 6 (T6)</option>
+            <option value="5">Thứ 7 (T7)</option>
+            <option value="6">Chủ nhật (CN)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Giờ đăng</label>
+          <input type="time" id="edit-post-time" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" value="20:00" />
+        </div>
+      </div>
+      <button type="button" onclick="saveEditedPostTime()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm py-3 rounded-xl shadow-sm">
+        Cập nhật lịch đăng
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION LOGIC ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'codi_studio_mvp_v1';
+      const DEFAULT_WEBHOOK_URL = 'https://jessekan.app.n8n.cloud/webhook/codi-studio';
+
+      // ==================== INLINE SVG FASHION ILLUSTRATIONS ====================
+      // Guaranteed never to break offline or on iOS PWA
+      function makeGarmentSvg(type, bgFrom, bgTo, accent) {
+        const shapes = {
+          shirt: `<path d="M52 34 L68 26 L92 26 L108 34 L126 52 L114 66 L104 58 L104 124 L56 124 L56 58 L46 66 L34 52 Z" fill="#ffffff" stroke="${accent}" stroke-width="3" stroke-linejoin="round"/><path d="M68 26 L80 42 L92 26" fill="none" stroke="${accent}" stroke-width="2.5"/><line x1="80" y1="42" x2="80" y2="124" stroke="${accent}" stroke-width="2" stroke-dasharray="3 4"/>`,
+          jacket: `<path d="M46 32 L68 24 L92 24 L114 32 L130 62 L114 70 L108 56 L108 126 L52 126 L52 56 L46 70 L30 62 Z" fill="${accent}" stroke="#0F172A" stroke-width="2.5" stroke-linejoin="round"/><line x1="80" y1="26" x2="80" y2="126" stroke="#ffffff" stroke-width="2.5"/><rect x="59" y="84" width="14" height="16" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><rect x="87" y="84" width="14" height="16" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/>`,
+          pants: `<path d="M54 28 L106 28 L112 128 L86 128 L80 68 L74 128 L48 128 Z" fill="${accent}" stroke="#0F172A" stroke-width="2.5" stroke-linejoin="round"/><line x1="54" y1="40" x2="106" y2="40" stroke="#ffffff" stroke-width="2" opacity="0.6"/>`,
+          hoodie: `<path d="M50 38 C50 22 110 22 110 38 L128 62 L114 72 L106 58 L106 124 L54 124 L54 58 L46 72 L32 62 Z" fill="${accent}" stroke="#0F172A" stroke-width="2.5" stroke-linejoin="round"/><path d="M64 38 C64 48 96 48 96 38" fill="none" stroke="#ffffff" stroke-width="2.5"/><path d="M64 88 L96 88 L100 108 L60 108 Z" fill="#ffffff" opacity="0.22"/>`,
+          polo: `<path d="M54 34 L70 28 L90 28 L106 34 L122 54 L108 64 L102 56 L102 124 L58 124 L58 56 L52 64 L38 54 Z" fill="${accent}" stroke="#0F172A" stroke-width="2.5" stroke-linejoin="round"/><path d="M70 28 L80 46 L90 28" fill="#ffffff"/><line x1="80" y1="46" x2="80" y2="62" stroke="#ffffff" stroke-width="2.5"/>`,
+          bag: `<rect x="46" y="54" width="68" height="68" rx="10" fill="${accent}" stroke="#0F172A" stroke-width="2.5"/><path d="M62 54 C62 30 98 30 98 54" fill="none" stroke="#0F172A" stroke-width="3.5"/><line x1="46" y1="74" x2="114" y2="74" stroke="#ffffff" stroke-width="2" opacity="0.4"/>`
+        };
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 150"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bgFrom}"/><stop offset="100%" stop-color="${bgTo}"/></linearGradient></defs><rect width="160" height="150" fill="url(#g)"/>${shapes[type] || shapes.shirt}</svg>`;
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      }
+
+      // ==================== DEFAULT SAMPLE DATA ====================
+      const DEFAULT_DATA = {
+        settings: {
+          shopName: 'Tiệm Đồ Tối Giản',
+          industry: 'Thời trang Nam / Unisex',
+          styles: ['Tối giản', 'Streetwear', 'Công sở'],
+          tone: 'Gần gũi tự nhiên',
+          cta: 'Nhắn tin trực tiếp cho shop hoặc bình luận "Tư vấn" để nhận bảng size chuẩn nhé!',
+          rate: 3700,
+          markup: 150000,
+          webhookUrl: DEFAULT_WEBHOOK_URL,
+          channels: { IG: true, Threads: true, FB: false }
+        },
+        products: [
+          {
+            id: 'p1',
+            name: 'Áo sơ mi Oxford form rộng trắng kem',
+            line: 'Tuyến Đi Làm',
+            source: 'Taobao',
+            importVnd: 240000,
+            sellVnd: 390000,
+            image: makeGarmentSvg('shirt', '#EEF2FF', '#E2E8F0', '#334155')
+          },
+          {
+            id: 'p2',
+            name: 'Quần tây ống suông xếp ly xám khói',
+            line: 'Tuyến Đi Làm',
+            source: 'Taobao',
+            importVnd: 280000,
+            sellVnd: 450000,
+            image: makeGarmentSvg('pants', '#F1F5F9', '#CBD5E1', '#475569')
+          },
+          {
+            id: 'p3',
+            name: 'Áo khoác Workwear kaki rêu đậm',
+            line: 'Tuyến Cafe Cuối Tuần',
+            source: 'Tự chụp',
+            importVnd: 390000,
+            sellVnd: 580000,
+            image: makeGarmentSvg('jacket', '#ECFDF5', '#D1FAE5', '#065F46')
+          },
+          {
+            id: 'p4',
+            name: 'Hoodie nỉ chân cua boxy đen tuyền',
+            line: 'Tuyến Cafe Cuối Tuần',
+            source: 'Taobao',
+            importVnd: 320000,
+            sellVnd: 490000,
+            image: makeGarmentSvg('hoodie', '#F8FAFC', '#E2E8F0', '#1E293B')
+          },
+          {
+            id: 'p5',
+            name: 'Áo Polo dệt kim cổ V màu be sáng',
+            line: 'Tuyến Tối Giản',
+            source: 'Tự chụp',
+            importVnd: 260000,
+            sellVnd: 420000,
+            image: makeGarmentSvg('polo', '#FFFBEB', '#FEF3C7', '#92400E')
+          },
+          {
+            id: 'p6',
+            name: 'Túi Tote vải canvas dày đeo chéo',
+            line: 'Chưa phân loại',
+            source: 'Taobao',
+            importVnd: 140000,
+            sellVnd: 290000,
+            image: makeGarmentSvg('bag', '#F5F3FF', '#EDE9FE', '#4F46E5')
+          }
+        ],
+        drafts: [
+          {
+            id: 'd1',
+            line: 'Tuyến Đi Làm',
+            dayIndex: 1, // Thứ 3
+            time: '20:00',
+            channels: ['IG', 'Threads'],
+            productIds: ['p1', 'p2'],
+            toneIndex: 0,
+            tones: [
+              'Sáng thứ 3 không biết mặc gì đi làm cho gọn gàng mà vẫn thoáng? Cứ ghép sơ mi Oxford trắng kem với quần tây xếp ly xám khói là auto lịch sự cả ngày.\n\nChất vải đứng form, ít nhăn nên ngồi văn phòng cả buổi vẫn giữ phom đẹp. Shop có sẵn đủ size M-XL.\n\nNhắn tin trực tiếp cho shop để nhận bảng size chuẩn nhé!\n#outfitdilam #thoitrangtoigian #menswearvn',
+              'Tối giản nhưng không đơn điệu.\n\nSự kết hợp giữa sơ mi Oxford phom thoải mái và quần tây xếp ly tông xám khói mang lại tổng thể chỉn chu cho ngày làm việc hiệu suất cao.\n\n• Sơ mi Oxford: 390.000đ\n• Quần tây xếp ly: 450.000đ\n\nInbox để được tư vấn số đo phù hợp.\n#minimaliststyle #tiemdotogian #officewear',
+              'mấy ông đi làm hay ngại ủi đồ thì thử ngay combo này nha: sơ mi Oxford kem + quần tây xám khói.\nmặc lên vừa gọn vừa mát, nhìn sạch sẽ cực kỳ mà giá cả set chưa tới 900k.\nai cần bảng size cmt bên dưới shop gửi liền 👇\n#threadsstyle #outfitnam'
+            ],
+            caption: ''
+          },
+          {
+            id: 'd2',
+            line: 'Tuyến Cafe Cuối Tuần',
+            dayIndex: 4, // Thứ 6
+            time: '19:30',
+            channels: ['IG', 'Threads', 'FB'],
+            productIds: ['p3', 'p4'],
+            toneIndex: 2,
+            tones: [
+              'Cuối tuần hẹn bạn đi cafe, trời hơi se lạnh thì khoác nhẹ em Workwear kaki rêu này là chuẩn bài.\n\nForm boxy mặc lên tôn dáng, phối trong cùng áo thun trắng hoặc hoodie đen đều cực kỳ ăn ý.\n\nNhắn tin cho shop giữ size trước khi hết đợt này nhé!\n#cafecuoituan #workwearvn #streetwear',
+              'Tông màu rêu đậm trên nền vải kaki đứng phom — lựa chọn lý tưởng cho những buổi dạo phố cuối tuần.\n\nThiết kế túi hộp tiện dụng, dễ dàng layering cùng hoodie nỉ chân cua.\n\nInbox trực tiếp để đặt hàng.\n#weekendfit #minimalstreetwear',
+              'cuối tuần này đi cafe mặc gì cho đỡ nhàm? khoác nhẹ con Workwear kaki rêu này lên là xong bài luôn.\nvải dày dặn, lên ảnh cực ăn đèn quán cafe. còn ít size M, L thôi mấy bồ ơi.\n#ootd #cafevibes #streetwearvn'
+            ],
+            caption: ''
+          }
+        ],
+        scheduled: [
+          {
+            id: 's1',
+            line: 'Tuyến Tối Giản',
+            dayIndex: 0, // T2
+            time: '12:15',
+            channels: ['IG', 'Threads'],
+            productIds: ['p5'],
+            caption: 'Đầu tuần nhẹ nhàng với áo Polo dệt kim cổ V màu be sáng. Chất vải mềm, thoáng, mặc đi làm hay đi chơi đều hợp.\n#polodetkim #minimalist',
+            status: 'Đã đăng'
+          },
+          {
+            id: 's2',
+            line: 'Tuyến Đi Làm',
+            dayIndex: 2, // T4
+            time: '20:00',
+            channels: ['IG', 'FB'],
+            productIds: ['p1'],
+            caption: 'Gợi ý 3 cách phối sơ mi Oxford trắng kem không bao giờ lỗi mốt cho dân văn phòng.\n#somi #outfitnam',
+            status: 'Chờ đăng'
+          },
+          {
+            id: 's3',
+            line: 'Tuyến Cafe Cuối Tuần',
+            dayIndex: 5, // T7
+            time: '10:30',
+            channels: ['Threads'],
+            productIds: ['p4'],
+            caption: 'sáng thứ 7 trời mát mẻ, làm con hoodie boxy đen tuyền đi uống ly bạc xỉu là hết nước chấm.',
+            status: 'Chờ đăng'
+          }
+        ]
+      };
+
+      // Initialize captions from active toneIndex
+      DEFAULT_DATA.drafts.forEach((d) => {
+        d.caption = d.tones[d.toneIndex];
+      });
+
+      // ==================== STATE ====================
+      let state = loadState();
+      let activeTab = 'vault';
+      let activeVaultLine = 'Tất cả';
+      let activeDraftChannel = 'Tất cả';
+      let activeScheduleDay = null; // null = all 7 days, or 0..6
+      let activeScheduleStatus = 'Tất cả';
+      let tempUploadedImage = '';
+      let editingSchedulePostId = null;
+
+      function resolveWebhookUrl(value) {
+        if (typeof value === 'string' && value.trim()) {
+          try {
+            const url = new URL(value.trim());
+            if (url.protocol === 'https:') return url.href;
+          } catch {
+            // Older saved settings may not contain a valid URL.
+          }
+        }
+        return DEFAULT_WEBHOOK_URL;
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return JSON.parse(JSON.stringify(DEFAULT_DATA));
+          const parsed = JSON.parse(raw);
+          if (!parsed.settings || !Array.isArray(parsed.products)) {
+            return JSON.parse(JSON.stringify(DEFAULT_DATA));
+          }
+          parsed.settings.webhookUrl = resolveWebhookUrl(parsed.settings.webhookUrl);
+          return parsed;
+        } catch (e) {
+          return JSON.parse(JSON.stringify(DEFAULT_DATA));
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          showToast('Bộ nhớ trình duyệt đầy, hãy xóa bớt ảnh lớn.', 'error');
+        }
+      }
+
+      // ==================== HELPERS ====================
+      function formatVnd(n) {
+        return Math.round(Number(n) || 0).toLocaleString('vi-VN') + 'đ';
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+      const DAY_FULL = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+      const TONE_NAMES = ['Gần gũi đời thường', 'Tối giản tinh tế', 'Ngắn gọn kiểu Threads'];
+
+      function getUpcomingWeekDates() {
+        const today = new Date();
+        const day = today.getDay(); // 0=Sun, 1=Mon
+        const diffToMon = day === 0 ? -6 : 1 - day;
+        const monday = new Date(today);
+        monday.setDate(today.getDate() + diffToMon);
+        return Array.from({ length: 7 }, (_, i) => {
+          const d = new Date(monday);
+          d.setDate(monday.getDate() + i);
+          return d.getDate();
+        });
+      }
+
+      function showToast(message, type = 'success') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const colors = {
+          success: 'bg-slate-900 text-white border-slate-800',
+          ai: 'bg-indigo-600 text-white border-indigo-500',
+          error: 'bg-rose-600 text-white border-rose-500'
+        };
+        toast.className = `pointer-events-auto flex items-center gap-2 px-4 py-3 rounded-2xl text-xs font-bold shadow-lg border transition-all duration-300 translate-y-[-8px] opacity-0 ${colors[type] || colors.success}`;
+        toast.innerHTML = `<span class="flex-1">${escapeHtml(message)}</span>`;
+        container.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-[-8px]', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', '-translate-y-2');
+          setTimeout(() => toast.remove(), 260);
+        }, 2600);
+      }
+
+      function closeModal(id) {
+        document.getElementById(id).classList.add('hidden');
+      }
+      window.closeModal = closeModal;
+
+      function updateNavBadge() {
+        const badge = document.getElementById('drafts-nav-badge');
+        const count = state.drafts.length;
+        if (count > 0) {
+          badge.textContent = count;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+
+      function updateN8nStatusPill() {
+        const pill = document.getElementById('header-n8n-status');
+        const dot = document.getElementById('header-n8n-dot');
+        const txt = document.getElementById('header-n8n-text');
+        const isLive = Boolean(state.settings.webhookUrl && state.settings.webhookUrl.trim());
+        if (isLive) {
+          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200/80 transition active:scale-95';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse';
+          txt.textContent = 'n8n Live';
+        } else {
+          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500';
+          txt.textContent = 'Chế độ Demo';
+        }
+      }
+
+      function formatDefaultScheduledTime(dayIndex, timeStr) {
+        const today = new Date();
+        const day = today.getDay();
+        const diffToMon = day === 0 ? -6 : 1 - day;
+        const target = new Date(today);
+        target.setDate(today.getDate() + diffToMon + (Number(dayIndex) || 0));
+        const yyyy = target.getFullYear();
+        const mm = String(target.getMonth() + 1).padStart(2, '0');
+        const dd = String(target.getDate()).padStart(2, '0');
+        return `${yyyy}-${mm}-${dd} ${timeStr || '20:00'}`;
+      }
+
+      function parseDayIndexFromDateTime(dtStr) {
+        if (!dtStr) return 0;
+        const m = String(dtStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) return 0;
+        const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        const jsDay = d.getDay(); // 0=Sun, 1=Mon
+        return jsDay === 0 ? 6 : jsDay - 1;
+      }
+
+      function extractTimeFromDateTime(dtStr) {
+        const m = String(dtStr || '').match(/(\d{2}:\d{2})/);
+        return m ? m[1] : '20:00';
+      }
+
+      async function callN8nWebhook(payload) {
+        const url = (state.settings.webhookUrl || '').trim();
+        if (!url) throw new Error('NO_WEBHOOK');
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          return { status: 'ok', raw: text };
+        }
+      }
+
+      // ==================== NAVIGATION ====================
+      function switchTab(tab) {
+        activeTab = tab;
+        document.querySelectorAll('.tab-screen').forEach((el) => el.classList.add('hidden'));
+        document.getElementById('tab-' + tab).classList.remove('hidden');
+
+        document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+          const isActive = btn.dataset.tabBtn === tab;
+          btn.classList.toggle('text-indigo-600', isActive);
+          btn.classList.toggle('bg-indigo-50/80', isActive);
+          btn.classList.toggle('text-slate-500', !isActive);
+        });
+
+        if (tab === 'vault') renderVault();
+        if (tab === 'drafts') renderDrafts();
+        if (tab === 'schedule') renderSchedule();
+        if (tab === 'settings') renderSettings();
+
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        lucide.createIcons();
+      }
+      window.switchTab = switchTab;
+
+      // ==================== TAB 1: KHO ĐỒ ====================
+      function renderVault() {
+        document.getElementById('header-shop-subtitle').textContent = state.settings.shopName || 'Tiệm Đồ Tối Giản';
+        document.getElementById('vault-count-label').textContent = `${state.products.length} sản phẩm sẵn sàng lên bài`;
+
+        const lines = ['Tất cả', 'Tuyến Đi Làm', 'Tuyến Cafe Cuối Tuần', 'Tuyến Tối Giản', 'Chưa phân loại'];
+        const chipsEl = document.getElementById('vault-filter-chips');
+        chipsEl.innerHTML = lines.map((line) => {
+          const active = activeVaultLine === line;
+          const count = line === 'Tất cả' ? state.products.length : state.products.filter((p) => p.line === line).length;
+          return `
+            <button type="button" onclick="setVaultFilter('${line}')" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+              active
+                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+            }">
+              ${line} <span class="opacity-70 ml-0.5">(${count})</span>
+            </button>
+          `;
+        }).join('');
+
+        const filtered = activeVaultLine === 'Tất cả'
+          ? state.products
+          : state.products.filter((p) => p.line === activeVaultLine);
+
+        const gridEl = document.getElementById('vault-product-grid');
+        if (filtered.length === 0) {
+          gridEl.innerHTML = `
+            <div class="col-span-2 bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+              <p class="text-xs font-bold text-slate-600">Chưa có món nào trong mục này</p>
+              <button type="button" onclick="openAddProductModal()" class="mt-2 text-xs font-bold text-indigo-600">+ Thêm món ngay</button>
+            </div>
+          `;
+          return;
+        }
+
+        gridEl.innerHTML = filtered.map((p) => `
+          <div onclick="openProductDetail('${p.id}')" class="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs hover:shadow-md active:scale-[0.98] transition cursor-pointer flex flex-col">
+            <div class="relative h-36 bg-slate-100 overflow-hidden">
+              <img src="${p.image}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" />
+              <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-extrabold ${
+                p.line === 'Chưa phân loại'
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-white/90 backdrop-blur-xs text-slate-800 shadow-xs'
+              }">${escapeHtml(p.line)}</span>
+              <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-900/75 text-white">${escapeHtml(p.source)}</span>
+            </div>
+            <div class="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
+              <h4 class="text-xs font-bold text-slate-900 line-clamp-2 leading-snug">${escapeHtml(p.name)}</h4>
+              <div class="pt-1 border-t border-slate-100 flex items-baseline justify-between gap-1">
+                <span class="text-[10px] text-slate-400 line-through">${formatVnd(p.importVnd)}</span>
+                <span class="text-xs font-extrabold text-indigo-600">${formatVnd(p.sellVnd)}</span>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      window.setVaultFilter = function (line) {
+        activeVaultLine = line;
+        renderVault();
+      };
+
+      window.openAddProductModal = function () {
+        tempUploadedImage = '';
+        document.getElementById('add-product-form').reset();
+        document.getElementById('upload-preview-img').classList.add('hidden');
+        document.getElementById('upload-placeholder').classList.remove('hidden');
+        document.getElementById('suggested-sell-price').textContent = '0đ';
+        document.getElementById('modal-add-product').classList.remove('hidden');
+        lucide.createIcons();
+      };
+
+      window.handleProductImageSelect = function (e) {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          tempUploadedImage = ev.target.result;
+          const img = document.getElementById('upload-preview-img');
+          img.src = tempUploadedImage;
+          img.classList.remove('hidden');
+          document.getElementById('upload-placeholder').classList.add('hidden');
+        };
+        reader.readAsDataURL(file);
+      };
+
+      window.updateSuggestedSellPrice = function () {
+        const raw = parseFloat(document.getElementById('prod-import-price').value) || 0;
+        const cur = document.getElementById('prod-currency').value;
+        const importVnd = cur === 'CNY' ? raw * (state.settings.rate || 3700) : raw;
+        const sellVnd = raw > 0 ? Math.round((importVnd + (state.settings.markup || 150000)) / 1000) * 1000 : 0;
+        document.getElementById('suggested-sell-price').textContent = formatVnd(sellVnd);
+      };
+
+      window.handleAddProduct = function (e) {
+        e.preventDefault();
+        const name = document.getElementById('prod-name').value.trim();
+        const link = document.getElementById('prod-link').value.trim();
+        const rawPrice = parseFloat(document.getElementById('prod-import-price').value) || 0;
+        const cur = document.getElementById('prod-currency').value;
+        const line = document.getElementById('prod-line').value;
+
+        const importVnd = Math.round(cur === 'CNY' ? rawPrice * (state.settings.rate || 3700) : rawPrice);
+        const sellVnd = Math.round((importVnd + (state.settings.markup || 150000)) / 1000) * 1000;
+        const source = link ? (link.includes('1688') ? '1688' : 'Taobao') : 'Tự chụp';
+
+        const fallbackTypes = ['shirt', 'jacket', 'pants', 'hoodie', 'polo', 'bag'];
+        const randType = fallbackTypes[Math.floor(Math.random() * fallbackTypes.length)];
+
+        const newProduct = {
+          id: 'p_' + Date.now(),
+          name,
+          line,
+          source,
+          link,
+          importVnd,
+          sellVnd,
+          image: tempUploadedImage || makeGarmentSvg(randType, '#EEF2FF', '#E0E7FF', '#4F46E5')
+        };
+
+        state.products.unshift(newProduct);
+        saveState();
+        closeModal('modal-add-product');
+        renderVault();
+        showToast('Đã thêm món mới vào Kho đồ!');
+      };
+
+      window.openProductDetail = function (id) {
+        const p = state.products.find((x) => x.id === id);
+        if (!p) return;
+        document.getElementById('detail-line-badge').textContent = p.line;
+        document.getElementById('detail-source-tag').textContent = p.source;
+        document.getElementById('detail-name').textContent = p.name;
+        document.getElementById('detail-import').textContent = formatVnd(p.importVnd);
+        document.getElementById('detail-sell').textContent = formatVnd(p.sellVnd);
+        document.getElementById('detail-img-wrap').innerHTML = `<img src="${p.image}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" />`;
+
+        document.getElementById('btn-delete-product').onclick = function () {
+          state.products = state.products.filter((x) => x.id !== id);
+          saveState();
+          closeModal('modal-product-detail');
+          renderVault();
+          showToast('Đã xóa sản phẩm khỏi kho.');
+        };
+
+        document.getElementById('modal-product-detail').classList.remove('hidden');
+        lucide.createIcons();
+      };
+
+      // ==================== AI WEEKLY GENERATOR ====================
+      window.runAiWeeklyGenerator = async function () {
+        if (state.products.length === 0) {
+          showToast('Hãy thêm ít nhất 1 món vào Kho đồ trước nhé!', 'error');
+          return;
+        }
+
+        const modal = document.getElementById('modal-ai-loading');
+        const stepTxt = document.getElementById('ai-loading-step');
+        const bar = document.getElementById('ai-loading-bar');
+        modal.classList.remove('hidden');
+        lucide.createIcons();
+
+        const hasWebhook = Boolean(state.settings.webhookUrl && state.settings.webhookUrl.trim());
+
+        if (hasWebhook) {
+          stepTxt.textContent = 'Đang gửi Kho đồ & DNA Shop sang n8n AI...';
+          bar.style.width = '35%';
+
+          try {
+            const payload = {
+              action: 'generate_plan',
+              dna: {
+                shopName: state.settings.shopName,
+                style: (state.settings.styles || []).join(', '),
+                tone: state.settings.tone
+              },
+              cta: state.settings.cta,
+              products: state.products.map((p) => ({
+                id: p.id,
+                name: p.name,
+                price: p.sellVnd,
+                category: p.line,
+                link: p.link || ''
+              }))
+            };
+
+            const data = await callN8nWebhook(payload);
+            bar.style.width = '85%';
+            stepTxt.textContent = 'Đang nhận kế hoạch bài viết từ Gemini...';
+
+            const rawPosts = Array.isArray(data) ? data : (Array.isArray(data.posts) ? data.posts : []);
+            if (rawPosts.length === 0) {
+              throw new Error('n8n không trả về danh sách bài viết hợp lệ.');
+            }
+
+            const newDrafts = rawPosts.map((item, idx) => {
+              const matchedProd = state.products.find((p) =>
+                item.tuyen_do && p.line && p.line.toLowerCase().includes(String(item.tuyen_do).toLowerCase())
+              ) || state.products[idx % state.products.length];
+
+              const suggestedTime = item.suggested_time || formatDefaultScheduledTime((idx + 1) % 7, '20:00');
+              const channels = Array.isArray(item.channels) && item.channels.length ? item.channels : ['IG', 'Threads'];
+
+              return {
+                id: 'd_' + Date.now() + '_' + idx,
+                line: item.tuyen_do || (matchedProd ? matchedProd.line : 'Tuyến AI'),
+                dayIndex: parseDayIndexFromDateTime(suggestedTime),
+                time: extractTimeFromDateTime(suggestedTime),
+                scheduledTime: suggestedTime,
+                channels,
+                productIds: matchedProd ? [matchedProd.id] : [],
+                toneIndex: 0,
+                caption: item.caption || ''
+              };
+            });
+
+            state.drafts.unshift(...newDrafts);
+            saveState();
+            updateNavBadge();
+            bar.style.width = '100%';
+            setTimeout(() => {
+              modal.classList.add('hidden');
+              showToast(`n8n AI đã tạo xong ${newDrafts.length} bài viết mới!`, 'ai');
+              switchTab('drafts');
+            }, 250);
+            return;
+          } catch (err) {
+            modal.classList.add('hidden');
+            showToast(`Lỗi gọi n8n (${err.message}). Kiểm tra workflow đã Publish & API Key Gemini chưa.`, 'error');
+            return;
+          }
+        }
+
+        // Fallback Demo Mode when no n8n Webhook URL is configured
+        stepTxt.textContent = 'Đang phân tích hình ảnh sản phẩm (Demo)...';
+        bar.style.width = '28%';
+
+        setTimeout(() => {
+          stepTxt.textContent = 'Đang gom tuyến đồ theo gu shop...';
+          bar.style.width = '65%';
+        }, 500);
+
+        setTimeout(() => {
+          stepTxt.textContent = `Đang viết caption theo DNA "${state.settings.shopName}"...`;
+          bar.style.width = '92%';
+        }, 1000);
+
+        setTimeout(() => {
+          state.products.forEach((p) => {
+            if (p.line === 'Chưa phân loại') {
+              p.line = 'Tuyến Tối Giản';
+            }
+          });
+
+          const pA = state.products[0];
+          const pB = state.products[Math.min(1, state.products.length - 1)];
+          const cta = state.settings.cta || 'Inbox shop để tư vấn size nhé!';
+          const activeChannels = Object.keys(state.settings.channels).filter((k) => state.settings.channels[k]);
+          const defaultCh = activeChannels.length ? activeChannels : ['IG', 'Threads'];
+
+          const draft1 = {
+            id: 'd_' + Date.now() + '_1',
+            line: pA.line,
+            dayIndex: 3,
+            time: '20:30',
+            scheduledTime: formatDefaultScheduledTime(3, '20:30'),
+            channels: defaultCh.slice(),
+            productIds: [pA.id],
+            toneIndex: 0,
+            tones: [
+              `Vừa về thêm em ${pA.name} cực kỳ dễ phối cho tuần này.\n\nGiá chỉ ${formatVnd(pA.sellVnd)} nhưng lên phom rất đứng dáng, mặc đi làm hay đi chơi đều gọn gàng.\n\n${cta}\n#newarrival #${state.settings.shopName.replace(/\s+/g, '').toLowerCase()}`,
+              `${pA.name} — mảnh ghép tối giản cho tủ đồ hằng ngày.\n\n• Giá bán: ${formatVnd(pA.sellVnd)}\n• Phom dáng chuẩn, chất liệu chọn lọc.\n\n${cta}\n#minimalism #editorial`,
+              `mới về con ${pA.name} nhìn ưng mắt thực sự, giá có ${formatVnd(pA.sellVnd)} mà mặc lên sang hẳn người.\nai thích gu gọn gàng nhắn shop giữ size liền nha 👇\n#threads #ootd`
+            ],
+            caption: ''
+          };
+          draft1.caption = draft1.tones[0];
+
+          const draft2 = {
+            id: 'd_' + Date.now() + '_2',
+            line: pB.line,
+            dayIndex: 6,
+            time: '19:00',
+            scheduledTime: formatDefaultScheduledTime(6, '19:00'),
+            channels: ['IG', 'Threads'],
+            productIds: [pB.id],
+            toneIndex: 2,
+            tones: [
+              `Chủ nhật thảnh thơi, lên đồ nhẹ nhàng cùng ${pB.name}.\n\nMức giá cực mềm ${formatVnd(pB.sellVnd)}, số lượng đợt này không nhiều nên mọi người tranh thủ nhé!\n\n${cta}\n#weekendoutfit #thoitrang`,
+              `Điểm nhấn cuối tuần với ${pB.name} (${formatVnd(pB.sellVnd)}).\n\nThiết kế tinh gọn, dễ kết hợp với mọi trang phục sẵn có trong tủ đồ.\n\n${cta}\n#sundaystyle #minimal`,
+              `tối chủ nhật lướt thấy em ${pB.name} này là muốn chốt liền cho tuần mới rồi.\ngiá ${formatVnd(pB.sellVnd)}, mặc đi đâu cũng hợp. ai cần tư vấn size cứ thả 1 chấm nha.\n#mixmatch #thoitrangnam`
+            ],
+            caption: ''
+          };
+          draft2.caption = draft2.tones[2];
+
+          state.drafts.unshift(draft2, draft1);
+          saveState();
+          updateNavBadge();
+          modal.classList.add('hidden');
+          showToast('Đã tạo 2 bài nháp mẫu (Chế độ Demo)!', 'ai');
+          switchTab('drafts');
+        }, 1450);
+      };
+
+      // ==================== TAB 2: DUYỆT BÀI ====================
+      function renderDrafts() {
+        updateNavBadge();
+        document.getElementById('drafts-subtitle').textContent = `${state.drafts.length} bài nháp chờ duyệt 1 chạm`;
+
+        const channels = ['Tất cả', 'IG', 'Threads', 'FB'];
+        const chLabels = { 'Tất cả': 'Tất cả', IG: 'Instagram', Threads: 'Threads', FB: 'Facebook' };
+        document.getElementById('draft-channel-filters').innerHTML = channels.map((ch) => {
+          const active = activeDraftChannel === ch;
+          return `
+            <button type="button" onclick="setDraftChannelFilter('${ch}')" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+              active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+            }">${chLabels[ch]}</button>
+          `;
+        }).join('');
+
+        const filtered = activeDraftChannel === 'Tất cả'
+          ? state.drafts
+          : state.drafts.filter((d) => d.channels.includes(activeDraftChannel));
+
+        const listEl = document.getElementById('drafts-list');
+        if (filtered.length === 0) {
+          listEl.innerHTML = `
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2">
+              <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+                <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+              </div>
+              <p class="text-sm font-bold text-slate-800">Đã duyệt sạch bài nháp!</p>
+              <p class="text-xs text-slate-500">Bấm "Viết thêm" để AI tạo tiếp nội dung mới từ Kho đồ.</p>
+            </div>
+          `;
+          lucide.createIcons();
+          return;
+        }
+
+        listEl.innerHTML = filtered.map((d) => {
+          const thumbs = (d.productIds || []).map((pid) => {
+            const p = state.products.find((x) => x.id === pid);
+            return p ? `<img src="${p.image}" alt="${escapeHtml(p.name)}" class="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0" />` : '';
+          }).join('');
+
+          const channelPills = ['IG', 'Threads', 'FB'].map((ch) => {
+            const on = d.channels.includes(ch);
+            return `
+              <button type="button" onclick="toggleDraftChannel('${d.id}', '${ch}')" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold border transition ${
+                on
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-slate-50 text-slate-400 border-slate-200'
+              }">${ch}</button>
+            `;
+          }).join('');
+
+          const scheduledTimeVal = d.scheduledTime || formatDefaultScheduledTime(d.dayIndex, d.time);
+
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-xs space-y-3">
+              <!-- Top bar -->
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">${escapeHtml(d.line)}</span>
+                <div class="flex items-center gap-1">${channelPills}</div>
+              </div>
+
+              <!-- Editable Schedule Time -->
+              <div class="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100">
+                <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                <span class="text-[11px] font-semibold text-slate-500 shrink-0">Lịch đăng:</span>
+                <input type="text" value="${escapeHtml(scheduledTimeVal)}" oninput="updateDraftScheduledTime('${d.id}', this.value)" class="flex-1 bg-transparent text-[11px] font-bold text-slate-800 focus:outline-none" placeholder="YYYY-MM-DD HH:mm" />
+              </div>
+
+              <!-- Product Thumbnails + Tone label -->
+              <div class="flex items-center gap-2.5">
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">${thumbs}</div>
+                <div class="text-[11px] text-slate-500">
+                  <div class="font-bold text-slate-700">Giọng: ${TONE_NAMES[d.toneIndex || 0]}</div>
+                  <div class="text-[10px]">Chạm vào chữ để sửa trực tiếp</div>
+                </div>
+              </div>
+
+              <!-- Editable Caption -->
+              <textarea id="caption-${d.id}" rows="5" oninput="updateDraftCaption('${d.id}', this.value)" class="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white p-3 text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 transition">${escapeHtml(d.caption)}</textarea>
+
+              <!-- Action Buttons -->
+              <div class="flex items-center gap-2 pt-0.5">
+                <button type="button" id="btn-rewrite-${d.id}" onclick="cycleDraftTone('${d.id}')" class="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-1 transition active:scale-95">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                  Đổi giọng
+                </button>
+                <button type="button" onclick="discardDraft('${d.id}')" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition active:scale-95">
+                  Bỏ qua
+                </button>
+                <button type="button" id="btn-approve-${d.id}" onclick="approveDraft('${d.id}')" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs flex items-center justify-center gap-1.5 transition active:scale-95">
+                  <i data-lucide="check" class="w-4 h-4"></i>
+                  Duyệt lên lịch
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        lucide.createIcons();
+      }
+
+      window.setDraftChannelFilter = function (ch) {
+        activeDraftChannel = ch;
+        renderDrafts();
+      };
+
+      window.toggleDraftChannel = function (draftId, ch) {
+        const d = state.drafts.find((x) => x.id === draftId);
+        if (!d) return;
+        if (d.channels.includes(ch)) {
+          if (d.channels.length === 1) {
+            showToast('Cần chọn ít nhất 1 kênh đăng.', 'error');
+            return;
+          }
+          d.channels = d.channels.filter((c) => c !== ch);
+        } else {
+          d.channels.push(ch);
+        }
+        saveState();
+        renderDrafts();
+      };
+
+      window.updateDraftCaption = function (draftId, val) {
+        const d = state.drafts.find((x) => x.id === draftId);
+        if (d) {
+          d.caption = val;
+          saveState();
+        }
+      };
+
+      window.updateDraftScheduledTime = function (draftId, val) {
+        const d = state.drafts.find((x) => x.id === draftId);
+        if (d) {
+          d.scheduledTime = val.trim();
+          d.dayIndex = parseDayIndexFromDateTime(d.scheduledTime);
+          d.time = extractTimeFromDateTime(d.scheduledTime);
+          saveState();
+        }
+      };
+
+      window.cycleDraftTone = async function (draftId) {
+        const d = state.drafts.find((x) => x.id === draftId);
+        if (!d) return;
+
+        const nextToneIndex = ((d.toneIndex || 0) + 1) % TONE_NAMES.length;
+        const targetTone = TONE_NAMES[nextToneIndex];
+        const hasWebhook = Boolean(state.settings.webhookUrl && state.settings.webhookUrl.trim());
+
+        if (hasWebhook) {
+          const btn = document.getElementById('btn-rewrite-' + draftId);
+          if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Đang viết...`;
+            lucide.createIcons();
+          }
+
+          try {
+            const data = await callN8nWebhook({
+              action: 'rewrite_caption',
+              caption: d.caption,
+              tone: targetTone
+            });
+            if (data && data.caption) {
+              d.toneIndex = nextToneIndex;
+              d.caption = data.caption;
+              saveState();
+              renderDrafts();
+              const ta = document.getElementById('caption-' + draftId);
+              if (ta) {
+                ta.classList.add('tone-flash');
+                setTimeout(() => ta.classList.remove('tone-flash'), 600);
+              }
+              showToast(`AI đã đổi sang giọng: ${targetTone}`, 'ai');
+            } else {
+              throw new Error('Phản hồi không có caption mới');
+            }
+          } catch (err) {
+            renderDrafts();
+            showToast(`Lỗi đổi giọng qua n8n (${err.message}).`, 'error');
+          }
+          return;
+        }
+
+        // Demo mode fallback
+        d.toneIndex = nextToneIndex;
+        if (d.tones && d.tones[d.toneIndex]) {
+          d.caption = d.tones[d.toneIndex];
+        }
+        saveState();
+        renderDrafts();
+
+        const ta = document.getElementById('caption-' + draftId);
+        if (ta) {
+          ta.classList.add('tone-flash');
+          setTimeout(() => ta.classList.remove('tone-flash'), 600);
+        }
+        showToast(`Đã đổi sang giọng: ${targetTone} (Demo)`, 'ai');
+      };
+
+      window.discardDraft = function (draftId) {
+        state.drafts = state.drafts.filter((x) => x.id !== draftId);
+        saveState();
+        renderDrafts();
+        showToast('Đã bỏ qua bài nháp.');
+      };
+
+      window.approveDraft = async function (draftId) {
+        const idx = state.drafts.findIndex((x) => x.id === draftId);
+        if (idx === -1) return;
+        const d = state.drafts[idx];
+        const scheduledTime = d.scheduledTime || formatDefaultScheduledTime(d.dayIndex, d.time);
+        const firstProd = state.products.find((x) => x.id === (d.productIds && d.productIds[0]));
+        const hasWebhook = Boolean(state.settings.webhookUrl && state.settings.webhookUrl.trim());
+
+        if (hasWebhook) {
+          const btn = document.getElementById('btn-approve-' + draftId);
+          if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Đang lưu lịch...`;
+            lucide.createIcons();
+          }
+
+          try {
+            const result = await callN8nWebhook({
+              action: 'approve_post',
+              post_id: d.id,
+              tuyen_do: d.line,
+              caption: d.caption,
+              anh_url: firstProd && !String(firstProd.image).startsWith('data:image/svg') ? firstProd.image : '',
+              channels: d.channels,
+              scheduled_time: scheduledTime
+            });
+            if (result?.status !== 'ok' || !result.message) {
+              throw new Error('n8n chưa xác nhận đã lưu lịch');
+            }
+          } catch (err) {
+            renderDrafts();
+            showToast(`Lỗi lưu lịch sang n8n (${err.message}).`, 'error');
+            return;
+          }
+        }
+
+        const scheduledPost = {
+          id: d.id,
+          line: d.line,
+          dayIndex: parseDayIndexFromDateTime(scheduledTime),
+          time: extractTimeFromDateTime(scheduledTime),
+          scheduledTime,
+          channels: d.channels.slice(),
+          productIds: d.productIds.slice(),
+          caption: d.caption,
+          status: hasWebhook ? 'Đã lưu lịch' : 'Chờ đăng'
+        };
+
+        state.drafts.splice(idx, 1);
+        state.scheduled.unshift(scheduledPost);
+        saveState();
+        renderDrafts();
+        showToast(hasWebhook ? 'Đã lưu lịch vào Google Sheets qua n8n!' : `Đã duyệt lên lịch ${DAY_FULL[scheduledPost.dayIndex]} lúc ${scheduledPost.time}!`);
+      };
+
+      // ==================== TAB 3: LỊCH ĐĂNG ====================
+      function renderSchedule() {
+        const dates = getUpcomingWeekDates();
+        const calEl = document.getElementById('calendar-strip');
+
+        calEl.innerHTML = DAY_LABELS.map((label, idx) => {
+          const hasPosts = state.scheduled.some((p) => p.dayIndex === idx);
+          const isSelected = activeScheduleDay === idx;
+          return `
+            <button type="button" onclick="toggleScheduleDay(${idx})" class="flex flex-col items-center justify-center py-2 rounded-xl transition ${
+              isSelected
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'hover:bg-slate-50 text-slate-700'
+            }">
+              <span class="text-[10px] font-bold ${isSelected ? 'text-slate-300' : 'text-slate-400'}">${label}</span>
+              <span class="text-xs font-extrabold mt-0.5">${dates[idx]}</span>
+              <span class="w-1.5 h-1.5 rounded-full mt-1 ${
+                hasPosts ? (isSelected ? 'bg-indigo-400' : 'bg-indigo-600') : 'bg-transparent'
+              }"></span>
+            </button>
+          `;
+        }).join('');
+
+        document.getElementById('btn-show-all-days').classList.toggle('hidden', activeScheduleDay === null);
+
+        const statuses = ['Tất cả', 'Chờ đăng', 'Đã đăng'];
+        document.getElementById('schedule-status-pills').innerHTML = statuses.map((st) => {
+          const active = activeScheduleStatus === st;
+          const cnt = st === 'Tất cả' ? state.scheduled.length : state.scheduled.filter((x) => x.status === st).length;
+          return `
+            <button type="button" onclick="setScheduleStatusFilter('${st}')" class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+              active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+            }">${st} (${cnt})</button>
+          `;
+        }).join('');
+
+        let list = state.scheduled.slice();
+        if (activeScheduleDay !== null) list = list.filter((p) => p.dayIndex === activeScheduleDay);
+        if (activeScheduleStatus !== 'Tất cả') list = list.filter((p) => p.status === activeScheduleStatus);
+
+        list.sort((a, b) => a.dayIndex - b.dayIndex || a.time.localeCompare(b.time));
+
+        const listEl = document.getElementById('schedule-list');
+        if (list.length === 0) {
+          listEl.innerHTML = `
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+              <p class="text-xs font-bold text-slate-600">Không có bài nào trong khung lịch này</p>
+              <button type="button" onclick="switchTab('drafts')" class="mt-2 text-xs font-bold text-indigo-600">Sang mục Duyệt bài →</button>
+            </div>
+          `;
+          return;
+        }
+
+        listEl.innerHTML = list.map((p) => {
+          const firstProd = state.products.find((x) => x.id === (p.productIds && p.productIds[0]));
+          const statusStyle = p.status === 'Đã đăng'
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : p.status === 'Cần kiểm tra'
+              ? 'bg-rose-50 text-rose-700 border-rose-200'
+              : 'bg-amber-50 text-amber-700 border-amber-200';
+
+          const platformBadges = (p.channels || []).map((ch) => `
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">${ch}</span>
+          `).join('');
+
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-extrabold text-slate-900">${DAY_FULL[p.dayIndex]} • ${p.time}</span>
+                  <div class="flex gap-1">${platformBadges}</div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusStyle}">${escapeHtml(p.status)}</span>
+              </div>
+
+              <div class="flex gap-2.5">
+                ${firstProd ? `<img src="${firstProd.image}" alt="Thumb" class="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0" />` : ''}
+                <p class="text-xs text-slate-600 line-clamp-3 leading-relaxed">${escapeHtml(p.caption)}</p>
+              </div>
+
+              <div class="flex items-center gap-2 pt-1.5 border-t border-slate-100">
+                <button type="button" onclick="openEditTimeModal('${p.id}')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition">
+                  <i data-lucide="clock" class="w-3 h-3"></i>
+                  Đổi giờ
+                </button>
+                ${p.status !== 'Đã đăng' ? `
+                  <button type="button" onclick="publishPostNow('${p.id}')" class="ml-auto px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold flex items-center gap-1 transition">
+                    <i data-lucide="send" class="w-3 h-3"></i>
+                    Đăng ngay (Test)
+                  </button>
+                ` : `
+                  <span class="ml-auto text-[11px] font-semibold text-emerald-600 flex items-center gap-1">
+                    <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+                    Đã tự động đăng
+                  </span>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        lucide.createIcons();
+      }
+
+      window.toggleScheduleDay = function (dayIdx) {
+        activeScheduleDay = activeScheduleDay === dayIdx ? null : dayIdx;
+        renderSchedule();
+      };
+
+      window.resetScheduleDayFilter = function () {
+        activeScheduleDay = null;
+        renderSchedule();
+      };
+
+      window.setScheduleStatusFilter = function (st) {
+        activeScheduleStatus = st;
+        renderSchedule();
+      };
+
+      window.openEditTimeModal = function (postId) {
+        const p = state.scheduled.find((x) => x.id === postId);
+        if (!p) return;
+        editingSchedulePostId = postId;
+        document.getElementById('edit-post-day').value = p.dayIndex;
+        document.getElementById('edit-post-time').value = p.time;
+        document.getElementById('modal-edit-time').classList.remove('hidden');
+        lucide.createIcons();
+      };
+
+      window.saveEditedPostTime = function () {
+        const p = state.scheduled.find((x) => x.id === editingSchedulePostId);
+        if (!p) return;
+        p.dayIndex = parseInt(document.getElementById('edit-post-day').value, 10);
+        p.time = document.getElementById('edit-post-time').value || '20:00';
+        saveState();
+        closeModal('modal-edit-time');
+        renderSchedule();
+        showToast(`Đã đổi lịch sang ${DAY_FULL[p.dayIndex]} lúc ${p.time}`);
+      };
+
+      window.publishPostNow = async function (postId) {
+        const p = state.scheduled.find((x) => x.id === postId);
+        if (!p) return;
+
+        if (state.settings.webhookUrl) {
+          try {
+            await fetch(state.settings.webhookUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ event: 'publish_now', post: p })
+            });
+          } catch (e) {
+            // Still mark published in prototype mode
+          }
+        }
+
+        p.status = 'Đã đăng';
+        saveState();
+        renderSchedule();
+        showToast('Đã đăng bài thành công lên các kênh đã chọn!');
+      };
+
+      // ==================== TAB 4: CÀI ĐẶT ====================
+      const ALL_STYLES = ['Tối giản', 'Streetwear', 'Công sở', 'Vintage', 'Hàn Quốc'];
+      const ALL_TONES = [
+        { name: 'Gần gũi tự nhiên', desc: 'Như bạn bè chia sẻ đồ đẹp, dễ tạo thiện cảm.' },
+        { name: 'Tinh tế tối giản', desc: 'Gọn gàng, sang trọng, nhấn vào chất liệu & phom.' },
+        { name: 'Nhanh gọn kiểu Threads', desc: 'Viết thường tự nhiên, ngắn gọn, dễ kéo bình luận.' }
+      ];
+
+      function renderSettings() {
+        const s = state.settings;
+        document.getElementById('set-shop-name').value = s.shopName || '';
+        document.getElementById('set-industry').value = s.industry || 'Thời trang Nam / Unisex';
+        document.getElementById('set-cta').value = s.cta || '';
+        document.getElementById('set-rate').value = s.rate || 3700;
+        document.getElementById('set-markup').value = s.markup || 150000;
+        document.getElementById('set-webhook').value = s.webhookUrl || '';
+
+        document.getElementById('toggle-ig').checked = !!s.channels.IG;
+        document.getElementById('toggle-threads').checked = !!s.channels.Threads;
+        document.getElementById('toggle-fb').checked = !!s.channels.FB;
+        updateChannelStatusLabels();
+
+        // Style chips
+        document.getElementById('set-style-chips').innerHTML = ALL_STYLES.map((st) => {
+          const on = (s.styles || []).includes(st);
+          return `
+            <button type="button" onclick="toggleStyleChip('${st}')" class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+              on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+            }">${st}</button>
+          `;
+        }).join('');
+
+        // Tone cards
+        document.getElementById('set-tone-cards').innerHTML = ALL_TONES.map((t) => {
+          const on = s.tone === t.name;
+          return `
+            <div onclick="selectBrandTone('${t.name}')" class="p-3 rounded-xl border cursor-pointer transition ${
+              on ? 'border-indigo-600 bg-indigo-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
+            }">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-900">${t.name}</span>
+                <span class="w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                  on ? 'border-indigo-600' : 'border-slate-300'
+                }">${on ? '<span class="w-2 h-2 rounded-full bg-indigo-600"></span>' : ''}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-0.5">${t.desc}</p>
+            </div>
+          `;
+        }).join('');
+      }
+
+      window.toggleStyleChip = function (st) {
+        const list = state.settings.styles || [];
+        if (list.includes(st)) {
+          state.settings.styles = list.filter((x) => x !== st);
+        } else {
+          state.settings.styles = [...list, st];
+        }
+        renderSettings();
+      };
+
+      window.selectBrandTone = function (toneName) {
+        state.settings.tone = toneName;
+        renderSettings();
+      };
+
+      window.updateChannelStatusLabels = function () {
+        const map = [
+          { id: 'toggle-ig', txt: 'status-txt-ig' },
+          { id: 'toggle-threads', txt: 'status-txt-threads' },
+          { id: 'toggle-fb', txt: 'status-txt-fb' }
+        ];
+        map.forEach((m) => {
+          const on = document.getElementById(m.id).checked;
+          const el = document.getElementById(m.txt);
+          el.textContent = on ? 'Đã kết nối' : 'Chưa kết nối';
+          el.className = `text-[10px] font-semibold ${on ? 'text-emerald-600' : 'text-slate-400'}`;
+        });
+      };
+
+      window.saveSettingsForm = function (e) {
+        e.preventDefault();
+        state.settings.shopName = document.getElementById('set-shop-name').value.trim() || 'Tiệm Đồ Tối Giản';
+        state.settings.industry = document.getElementById('set-industry').value;
+        state.settings.cta = document.getElementById('set-cta').value.trim();
+        state.settings.rate = parseFloat(document.getElementById('set-rate').value) || 3700;
+        state.settings.markup = parseFloat(document.getElementById('set-markup').value) || 150000;
+        state.settings.webhookUrl = resolveWebhookUrl(document.getElementById('set-webhook').value);
+        document.getElementById('set-webhook').value = state.settings.webhookUrl;
+        state.settings.channels = {
+          IG: document.getElementById('toggle-ig').checked,
+          Threads: document.getElementById('toggle-threads').checked,
+          FB: document.getElementById('toggle-fb').checked
+        };
+
+        saveState();
+        document.getElementById('header-shop-subtitle').textContent = state.settings.shopName;
+        updateN8nStatusPill();
+        showToast('Đã lưu cài đặt DNA Shop!');
+      };
+
+      window.testWebhookConnection = async function () {
+        const url = document.getElementById('set-webhook').value.trim();
+        if (!url) {
+          showToast('Vui lòng nhập n8n Production Webhook URL trước khi test.', 'error');
+          return;
+        }
+        state.settings.webhookUrl = url;
+        saveState();
+        updateN8nStatusPill();
+
+        const btn = document.getElementById('btn-test-webhook');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Đang test...';
+        }
+
+        showToast('Đang test kết nối tới n8n + Gemini...', 'ai');
+        try {
+          const data = await callN8nWebhook({
+            action: 'rewrite_caption',
+            caption: 'Áo sơ mi Oxford form rộng giá 390k',
+            tone: state.settings.tone || 'Gần gũi tự nhiên'
+          });
+          if (data && (data.status === 'ok' || data.caption)) {
+            showToast('Kết nối n8n + Gemini thành công 100%!');
+          } else {
+            showToast('n8n đã phản hồi, nhưng định dạng dữ liệu chưa khớp.', 'error');
+          }
+        } catch (err) {
+          showToast(`Kết nối thất bại (${err.message}). Kiểm tra lại Production URL & trạng thái Published.`, 'error');
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Test';
+          }
+        }
+      };
+
+      window.resetDemoData = function () {
+        localStorage.removeItem(STORAGE_KEY);
+        state = JSON.parse(JSON.stringify(DEFAULT_DATA));
+        saveState();
+        updateNavBadge();
+        updateN8nStatusPill();
+        renderSettings();
+        showToast('Đã khôi phục dữ liệu mẫu ban đầu!');
+      };
+
+      // ==================== BOOTSTRAP ====================
+      window.addEventListener('DOMContentLoaded', () => {
+        updateNavBadge();
+        updateN8nStatusPill();
+        renderVault();
+        lucide.createIcons();
+      });
+    })();
+  </script>
+</body>
+</html>

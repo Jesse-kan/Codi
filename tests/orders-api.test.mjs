@@ -29,12 +29,12 @@ function builder(log, table, result) {
   return b;
 }
 
-function fakeClient({ rpc = {}, tables = {}, invoke } = {}) {
+function fakeClient({ rpc = {}, tables = {}, invoke, upload } = {}) {
   const log = [];
   const rpcCalls = [];
   const channels = [];
   const removed = [];
-  return {
+  const this_ = {
     log, rpcCalls, channels, removed,
     async rpc(name, params) {
       rpcCalls.push([name, params]);
@@ -42,6 +42,8 @@ function fakeClient({ rpc = {}, tables = {}, invoke } = {}) {
       return typeof r === 'function' ? r(params) : (r ?? { data: null, error: null });
     },
     from(table) { return builder(log, table, tables[table] ?? { data: [], error: null, count: 0 }); },
+    uploads: [],
+    storage: { from(bucket) { return { upload: async (path, bytes, opts) => { const c = this_; c.uploads.push([bucket, path, opts]); return upload ? upload(path) : { data: { path }, error: null }; } }; } },
     functions: { invoke: async (name, opts) => invoke ? invoke(name, opts) : { data: { ok: true }, error: null } },
     channel(name) {
       const ch = { name, handlers: [], subscribed: false,
@@ -57,6 +59,7 @@ function fakeClient({ rpc = {}, tables = {}, invoke } = {}) {
       signOut: async (a) => { rpcCalls.push(['signOut', a]); return { error: null }; },
     },
   };
+  return this_;
 }
 
 const api = (client, storage = memStorage(), extra = {}) =>
@@ -438,4 +441,16 @@ test('onSignedOut: fires on SIGNED_OUT only; setActiveWorkspace to a new shop is
   let n = 0; await api(c).onSignedOut(() => n++);
   cb('TOKEN_REFRESHED'); cb('SIGNED_OUT');
   assert.equal(n, 1);
+});
+
+test('uploadOrderImage: studio-images bucket, <workspace>/orders/<name>, no upsert; existing file is fine; other errors Vietnamese', async () => {
+  const c = fakeClient();
+  const bytes = new Uint8Array([1, 2]);
+  assert.equal(await api(c).uploadOrderImage({ workspaceId: WS1, name: 'a-1.jpg', bytes, contentType: 'image/jpeg' }), `${WS1}/orders/a-1.jpg`);
+  assert.deepEqual(c.uploads[0], ['studio-images', `${WS1}/orders/a-1.jpg`, { contentType: 'image/jpeg', upsert: false }]);
+  const dup = fakeClient({ upload: () => ({ data: null, error: { message: 'The resource already exists', statusCode: '409' } }) });
+  assert.equal(await api(dup).uploadOrderImage({ workspaceId: WS1, name: 'a.png', bytes, contentType: 'image/png' }), `${WS1}/orders/a.png`);
+  const bad = fakeClient({ upload: () => ({ data: null, error: { message: 'new row violates row-level security policy' } }) });
+  await assert.rejects(api(bad).uploadOrderImage({ workspaceId: WS1, name: 'a.png', bytes, contentType: 'image/png' }), (e) => e.code === 'UPLOAD_FAILED' && /ảnh/.test(e.message));
+  await assert.rejects(api(c).uploadOrderImage({ workspaceId: WS1, name: '../x.png', bytes, contentType: 'image/png' }), (e) => e.code === 'INVALID_PAYLOAD');
 });

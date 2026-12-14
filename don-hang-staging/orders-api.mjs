@@ -363,6 +363,19 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     return total;
   }
 
+  // Image of an imported order -> bucket `studio-images` under `<workspace>/orders/<name>`. Returns the path.
+  // The name is deterministic, so a re-run finds the file already there: that counts as success (no upsert,
+  // the bucket policy only allows insert).
+  async function uploadOrderImage({ workspaceId, name, bytes, contentType }) {
+    if (!workspaceId || !/^[A-Za-z0-9._-]+$/.test(name || '')) throw new OrdersApiError('INVALID_PAYLOAD', MESSAGES.INVALID_PAYLOAD);
+    const path = `${workspaceId}/orders/${name}`;
+    const { error } = await (await getClient()).storage.from('studio-images').upload(path, bytes, { contentType, upsert: false });
+    if (error && !/already exists|duplicate|409/i.test(`${error.message ?? ''} ${error.statusCode ?? ''} ${error.error ?? ''}`)) {
+      throw new OrdersApiError('UPLOAD_FAILED', 'Không tải được ảnh lên.', { message: error.message ?? null });
+    }
+    return path;
+  }
+
   // Edge Function telegram-test (deployed with JWT verification; invoke sends the session JWT).
   async function telegramTest(workspaceId) {
     const { data, error } = await (await getClient()).functions.invoke('telegram-test', { body: { workspace_id: workspaceId } });
@@ -412,7 +425,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     listOrders, getOrder, todayCounts, subscribe, telegramTest,
     listOpenReports, getSettings, getFxData, latestActivity,
     saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
-    rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders,
+    rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
     customerLinkUrl: (token, base) => customerLinkUrl(token, base, here()),
     shareMessage,
   };
@@ -425,5 +438,5 @@ export const {
   listOrders, getOrder, todayCounts, subscribe, telegramTest,
   listOpenReports, getSettings, getFxData, latestActivity,
   saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
-  rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders,
+  rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
 } = defaultApi;

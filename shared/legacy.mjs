@@ -28,14 +28,34 @@ function collector() {
   };
 }
 
-function mapItem(raw, rate) {
+function cut(v, max, add, label) {
+  const t = str(v);
+  if (t.length <= max) return t;
+  add(`${label} quá dài (${fmt(t.length)} ký tự), đã cắt còn ${fmt(max)}.`);
+  return t.slice(0, max);
+}
+
+// Old items only keep unitPrice and subtotalVnd (fee and ship were folded into the subtotal). The editor
+// recomputes (unit*qty + ship) * rate + fee*qty, so the difference is stored as a per-unit VND fee: that way
+// the stored subtotal (and the profit it contained) survives the first edit.
+function mapItem(raw, rate, add) {
   const it = isObj(raw) ? raw : {};
   const qty = Math.max(1, Math.round(num(it.qty) ?? 1));
-  const unit = Math.max(0, num(it.unitPrice) ?? 0);
-  let sub = num(it.subtotalVnd);
-  if (sub == null || sub < 0) sub = rate > 0 ? Math.round(unit * qty * rate) : 0;
-  const out = { name: str(it.name) || 'Sản phẩm', qty, unit_price: unit, subtotal_vnd: Math.round(sub) };
-  const variant = str(it.variant);
+  let unit = Math.max(0, num(it.unitPrice) ?? 0);
+  const given = num(it.subtotalVnd);
+  let sub = given != null && given >= 0 ? Math.round(given) : null;
+  let fee = 0;
+  if (rate > 0) {
+    const base = unit * qty * rate;
+    if (sub == null) sub = Math.round(base);
+    else {
+      const diff = sub - base;
+      if (diff >= -0.5) fee = Math.max(0, Number((diff / qty).toFixed(6)));
+      else { unit = 0; fee = Number((sub / qty).toFixed(6)); add(`sản phẩm "${str(it.name) || 'Sản phẩm'}": thành tiền nhỏ hơn đơn giá × tỷ giá, ghi theo thành tiền.`); }
+    }
+  } else if (sub == null) sub = 0;
+  const out = { name: cut(str(it.name) || 'Sản phẩm', 200, add, 'Tên sản phẩm'), qty, unit_price: unit, ship_fee: 0, fee_type: 'vnd', fee_val: fee, subtotal_vnd: sub };
+  const variant = cut(it.variant, 200, add, 'Phân loại');
   if (variant) out.variant = variant;
   if (typeof it.image === 'string' && it.image) out.image = it.image;
   return out;
@@ -90,7 +110,7 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
     }
 
     // items
-    let items = Array.isArray(o.items) ? o.items.map((it) => mapItem(it, rate ?? 0)) : [];
+    let items = Array.isArray(o.items) ? o.items.map((it) => mapItem(it, rate ?? 0, add)) : [];
     const itemSum = items.reduce((s, it) => s + it.subtotal_vnd, 0);
 
     // sale price
@@ -101,7 +121,7 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
     }
     sale = Math.round(sale);
     if (items.length === 0) {
-      items = [{ name: 'Đơn cũ', qty: 1, unit_price: sale, subtotal_vnd: sale }];
+      items = [{ name: 'Đơn cũ', qty: 1, unit_price: 0, ship_fee: 0, fee_type: 'vnd', fee_val: sale, subtotal_vnd: sale }];
       add('không có sản phẩm, tạo 1 sản phẩm "Đơn cũ".');
     }
 
@@ -125,47 +145,48 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
     else if (vnShip < 0) { add('phí ship nội địa âm, đặt là 0.'); vnShip = 0; }
     vnShip = Math.round(vnShip);
 
+    // A paid order never loses its paid state. The old app rounded deposits to 1.000đ (so 100% or 50% of an odd
+    // total can be a few đồng off), so the amount is clamped into [ceil(sale/2), sale] and the change is reported.
     let dep = null;
     if (status === 'deposited' || status === 'completed') {
       dep = num(o.depositAmount);
       const floor = Math.floor((sale + 1) / 2); // ceil(sale / 2)
       if (dep != null) dep = Math.round(dep);
       if (dep == null || dep <= 0) {
-        // the server downgrades this too; do it here so the warning is in Vietnamese and says what happened
-        add(`trạng thái đã cọc nhưng không có số tiền cọc, nhập thành chờ cọc.`);
+        add('trạng thái đã cọc nhưng không có số tiền cọc, nhập thành chờ cọc.');
         status = 'pending'; dep = null;
       } else if (dep > sale) {
-        add(`tiền cọc ${fmt(dep)}đ vượt giá bán ${fmt(sale)}đ, nhập thành chờ cọc (không ghi khoản tiền).`);
-        status = 'pending'; dep = null;
+        add(`tiền cọc ${fmt(dep)}đ vượt giá bán ${fmt(sale)}đ${dep - sale < 1000 ? ' (do làm tròn 1.000đ của app cũ)' : ''}, ghi thành ${fmt(sale)}đ.`);
+        dep = sale;
       } else if (dep < floor) {
-        if (floor - dep < 1000) {
-          add(`tiền cọc ${fmt(dep)}đ thấp hơn mức tối thiểu 50% (${fmt(floor)}đ) do làm tròn của app cũ, nâng lên ${fmt(floor)}đ.`);
-          dep = floor;
-        } else {
-          add(`tiền cọc ${fmt(dep)}đ thấp hơn mức tối thiểu 50% (${fmt(floor)}đ), nhập thành chờ cọc (không ghi khoản tiền).`);
-          status = 'pending'; dep = null;
-        }
+        add(`tiền cọc ${fmt(dep)}đ thấp hơn mức tối thiểu 50% (${fmt(floor)}đ)${floor - dep < 1000 ? ' (do làm tròn của app cũ)' : ''}, nâng lên ${fmt(floor)}đ. Hãy kiểm tra lại.`);
+        dep = floor;
       }
     }
 
     const out = {
       legacy_id: legacyId,
       order_code: code,
-      customer_name: str(o.customerName),
-      customer_phone: str(o.customerPhone),
-      eta: str(o.eta),
-      notes: str(o.notes),
-      policy: str(o.policy),
+      customer_name: cut(o.customerName, 200, add, 'Tên khách'),
+      customer_phone: cut(o.customerPhone, 50, add, 'Số điện thoại'),
+      eta: cut(o.eta, 200, add, 'Ngày dự kiến'),
+      notes: cut(o.notes, 2000, add, 'Ghi chú'),
+      policy: cut(o.policy, 2000, add, 'Chính sách'),
       currency,
       sale_price: sale,
       profit: Math.round(num(o.profit) ?? 0),
       deposit_pct: pct,
-      vn_ship: vnShip,
       status,
       tracking_step: cs,
       items,
     };
     if (rate != null) out.exchange_rate = rate;
+    // vn_ship null = "not entered yet"; only send it when the old order really had one
+    if (status === 'completed' || cs === 4 || vnShip > 0) out.vn_ship = vnShip;
+    if (typeof o.createdAt === 'string') {
+      const t = Date.parse(o.createdAt);
+      if (Number.isFinite(t) && t <= Date.now() && t >= Date.UTC(2000, 0, 1)) out.created_at = new Date(t).toISOString();
+    }
     if (dep != null) {
       out.deposit_amount = dep;
       if (status === 'completed') {
@@ -184,6 +205,7 @@ function mapSettings(s) {
   const map = { shopName: 'shop_name', shopPhone: 'shop_phone', bankId: 'bank_id', bankNumber: 'bank_number', bankOwner: 'bank_owner', depositPolicy: 'deposit_policy' };
   const out = {};
   for (const [k, v] of Object.entries(map)) if (typeof s[k] === 'string' && s[k].trim()) out[v] = s[k].trim();
+  if (out.shop_name === 'Codi') delete out.shop_name; // the old app's default, not a real shop name
   return out;
 }
 
@@ -234,20 +256,22 @@ function decodeDataUrl(url) {
 
 /**
  * Upload the embedded images and replace `image` with `image_path`.
- * upload({name, bytes, contentType}) -> path (throws on failure). A failure only skips that image.
+ * upload({name, bytes, contentType}) -> path. An error with code IMAGE_REJECTED (too big / bad type for the
+ * bucket) only skips that image. Any other failure (network, auth, 5xx) keeps the whole order out of `orders`
+ * and lists it in `failed`, so a re-run can finish it.
  */
 export async function prepareImages(orders, { upload, onProgress } = {}) {
   const w = collector();
-  const out = [];
+  const out = []; const failed = [];
   let done = 0;
   const total = orders.reduce((n, o) => n + (o.items || []).filter((i) => i && i.image).length, 0);
   for (const o of orders) {
     const items = [];
-    let idx = 0;
+    let idx = 0, broken = false;
     for (const it of o.items || []) {
       const { image, ...rest } = it || {};
       idx++;
-      if (image) {
+      if (image && !broken) {
         const label = `Đơn ${o.order_code}, sản phẩm ${idx}`;
         const d = decodeDataUrl(String(image));
         if (d.tooBig) w.add(`${label}: ảnh ${(d.size / 1048576).toFixed(1).replace('.', ',')} MB lớn hơn 5 MB nên bỏ qua ảnh.`);
@@ -255,16 +279,87 @@ export async function prepareImages(orders, { upload, onProgress } = {}) {
         else {
           const name = `${String(o.legacy_id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 60)}-${djb(String(o.legacy_id))}-${idx}.${d.ext}`;
           try { rest.image_path = await upload({ name, bytes: d.bytes, contentType: d.contentType }); }
-          catch { w.add(`${label}: tải ảnh lên không được, bỏ qua ảnh.`); }
+          catch (e) {
+            if (e && e.code === 'IMAGE_REJECTED') w.add(`${label}: ảnh không được chấp nhận, bỏ qua ảnh.`);
+            else broken = true;
+          }
         }
         done++;
         if (onProgress) onProgress(done, total);
       }
       items.push(rest);
     }
-    out.push({ ...o, items });
+    if (broken) failed.push({ legacy_id: o.legacy_id, order_code: o.order_code });
+    else out.push({ ...o, items });
   }
-  return { orders: out, warnings: w.done() };
+  return { orders: out, warnings: w.done(), failed };
+}
+
+const SHOP_DENY = /^[0-9+\s.]{8,15}$/;
+/** Same rules as the Cài đặt form; `banks` = valid bank ids. Returns the values safe to fill and a warning per skipped group. */
+export function validateShopFill(settings, banks) {
+  const fill = {}; const warnings = [];
+  const s = isObj(settings) ? settings : {};
+  if (s.shop_name) fill.shop_name = s.shop_name;
+  if (s.deposit_policy) fill.deposit_policy = s.deposit_policy;
+  if (s.shop_phone) {
+    if (SHOP_DENY.test(s.shop_phone)) fill.shop_phone = s.shop_phone;
+    else warnings.push('Số điện thoại shop của app cũ không đúng định dạng nên không bổ sung.');
+  }
+  if (s.bank_number) {
+    const num = String(s.bank_number).replace(/\s+/g, '');
+    if (/^\d{6,20}$/.test(num) && s.bank_id && banks.includes(s.bank_id)) {
+      fill.bank_id = s.bank_id; fill.bank_number = num;
+      if (s.bank_owner) fill.bank_owner = s.bank_owner;
+    } else warnings.push('Tài khoản ngân hàng của app cũ không hợp lệ (số tài khoản hoặc ngân hàng) nên không bổ sung.');
+  }
+  return { fill, warnings };
+}
+
+/**
+ * importFn(orders) -> RPC result. Orders skipped with DUPLICATE_ORDER_CODE (a different order of the shop already
+ * has that code) are resent with a suffixed code, up to maxRounds. Re-runs stay idempotent: the RPC checks
+ * legacy_id before order_code. Throws like importFn, with e.partial = totals so far.
+ */
+export async function importWithDuplicateRetry(orders, importFn, { maxRounds = 4 } = {}) {
+  const known = new Set(orders.map((o) => o.order_code));
+  const byId = new Map(orders.map((o) => [o.legacy_id, o]));
+  const first = await importFn(orders);
+  const isDup = (r) => r && r.reason === 'DUPLICATE_ORDER_CODE';
+  const total = { inserted: first?.inserted ?? 0, skipped_reasons: (first?.skipped_reasons ?? []).filter((r) => !isDup(r)), warnings: [...(first?.warnings ?? [])] };
+  let skippedBase = (first?.skipped ?? 0) - (first?.skipped_reasons ?? []).filter(isDup).length;
+  const unresolved = new Map((first?.skipped_reasons ?? []).filter(isDup).map((r) => [r.legacy_id, r]));
+  const next = new Map(); const notes = [];
+  const snapshot = () => ({ inserted: total.inserted, skipped: skippedBase + unresolved.size, skipped_reasons: [...total.skipped_reasons, ...unresolved.values()], warnings: [...total.warnings], notes: [...notes] });
+  for (let round = 0; round < maxRounds && unresolved.size; round++) {
+    const batch = [...unresolved.keys()].map((id) => {
+      const o = byId.get(id); const base = o.order_code;
+      let n = next.get(id) ?? 2;
+      while (known.has(`${base}-${n}`)) n++;
+      known.add(`${base}-${n}`); next.set(id, n + 1);
+      return { ...o, order_code: `${base}-${n}` };
+    });
+    let r;
+    try { r = await importFn(batch); }
+    catch (e) {
+      const snap = snapshot(), p = e && e.partial;
+      if (e && typeof e === 'object') e.partial = { inserted: snap.inserted + (p?.inserted ?? 0), skipped: snap.skipped + (p?.skipped ?? 0), skipped_reasons: [...snap.skipped_reasons, ...(p?.skipped_reasons ?? [])], warnings: [...snap.warnings, ...(p?.warnings ?? [])] };
+      throw e;
+    }
+    total.inserted += r?.inserted ?? 0;
+    total.warnings.push(...(r?.warnings ?? []));
+    const stillDup = new Set();
+    for (const sk of r?.skipped_reasons ?? []) {
+      if (isDup(sk)) stillDup.add(sk.legacy_id);
+      else { total.skipped_reasons.push(sk); skippedBase += 1; unresolved.delete(sk.legacy_id); }
+    }
+    for (const b of batch) {
+      if (stillDup.has(b.legacy_id) || !unresolved.has(b.legacy_id)) continue;
+      unresolved.delete(b.legacy_id);
+      notes.push(`Đơn ${byId.get(b.legacy_id).order_code}: mã trùng với một đơn đã có trong shop, đổi thành ${b.order_code}.`);
+    }
+  }
+  return snapshot();
 }
 
 // ---------------------------------------------------------------- messages for the result screen
@@ -289,11 +384,22 @@ export function skippedReasonText(s) {
   if (r === 'MISSING_LEGACY_ID' || r === 'MISSING_ORDER_CODE') return `Đơn ${who}: thiếu mã nên chưa chuyển.`;
   if (r === 'INVALID_AMOUNT') return `Đơn ${who}: có số tiền không hợp lệ nên chưa chuyển.`;
   if (r === 'INVALID_DEPOSIT_PCT') return `Đơn ${who}: tỷ lệ cọc không hợp lệ nên chưa chuyển.`;
-  return `Đơn ${who}: không chuyển được${r ? ` (${r})` : ''}.`;
+  return `Đơn ${who}: dữ liệu không hợp lệ nên chưa chuyển.`; // never show the server's English text
 }
-export function importSummary(r, { failed = false, total = null } = {}) {
+export const imageFailureText = (f) => `Đơn ${f?.order_code ?? '?'}: chưa chuyển vì lỗi tải ảnh, hãy chạy lại.`;
+export function importSummary(r, { failed = false, total = null, imageFailed = 0 } = {}) {
   const inserted = r?.inserted ?? 0, skipped = r?.skipped ?? 0;
-  if (failed) return `Đã chuyển ${inserted}/${total ?? '?'} đơn trước khi gặp lỗi, ${skipped} đơn bỏ qua. Bạn có thể chạy lại, các đơn đã chuyển sẽ không bị nhân đôi.`;
-  if (inserted === 0 && skipped > 0) return `Không có đơn mới để chuyển: ${skipped} đơn đã có trong hệ thống.`;
-  return `Đã chuyển ${inserted} đơn, bỏ qua ${skipped} đơn đã có`;
+  if (failed) return `Đã chuyển ${inserted}/${total ?? '?'} đơn trước khi gặp lỗi, ${skipped + imageFailed} đơn bỏ qua. Bạn có thể chạy lại, các đơn đã chuyển sẽ không bị nhân đôi.`;
+  const reasons = Array.isArray(r?.skipped_reasons) && r.skipped_reasons.length === skipped ? r.skipped_reasons : null;
+  const dup = reasons ? reasons.filter((x) => x.reason === 'DUPLICATE_ORDER_CODE').length : 0;
+  const already = reasons ? reasons.filter((x) => x.reason === 'ALREADY_IMPORTED').length : skipped;
+  const bad = skipped - dup - already;
+  const parts = [];
+  if (already) parts.push(`${already} đã có từ trước`);
+  if (dup) parts.push(`${dup} trùng mã`);
+  if (bad) parts.push(`${bad} dữ liệu không hợp lệ`);
+  if (imageFailed) parts.push(`${imageFailed} lỗi tải ảnh`);
+  const n = skipped + imageFailed;
+  if (inserted === 0 && n > 0 && !dup && !bad && !imageFailed) return `Không có đơn mới để chuyển: ${n} đơn đã có trong hệ thống.`;
+  return `Đã chuyển ${inserted} đơn, bỏ qua ${n} đơn${parts.length ? ` (${parts.join(', ')})` : ''}`;
 }

@@ -370,7 +370,13 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     if (!workspaceId || !/^[A-Za-z0-9._-]+$/.test(name || '')) throw new OrdersApiError('INVALID_PAYLOAD', MESSAGES.INVALID_PAYLOAD);
     const path = `${workspaceId}/orders/${name}`;
     const { error } = await (await getClient()).storage.from('studio-images').upload(path, bytes, { contentType, upsert: false });
-    if (error && !/already exists|duplicate|409/i.test(`${error.message ?? ''} ${error.statusCode ?? ''} ${error.error ?? ''}`)) {
+    const text = `${error?.message ?? ''} ${error?.statusCode ?? ''} ${error?.error ?? ''}`;
+    if (error && !/already exists|duplicate|409/i.test(text)) {
+      // The bucket itself refused this file (size / mime): skipping the image is right. Anything else
+      // (network, auth, 5xx) is retriable, so the caller must not import the order without its image.
+      if (/413|too large|exceed|maximum allowed|mime|not supported|unsupported|invalid.*(type|format)/i.test(text)) {
+        throw new OrdersApiError('IMAGE_REJECTED', 'Ảnh không được chấp nhận.', { message: error.message ?? null });
+      }
       throw new OrdersApiError('UPLOAD_FAILED', 'Không tải được ảnh lên.', { message: error.message ?? null });
     }
     return path;

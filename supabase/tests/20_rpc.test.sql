@@ -590,4 +590,35 @@ begin
 end $$;
 reset role;
 
+-- 9. import_legacy_orders created_at (migration 260): valid past timestamp kept; missing, garbage, future, too old -> now()
+set local role authenticated;
+set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
+do $$
+declare r jsonb;
+begin
+  r := public.import_legacy_orders('11111111-0000-0000-0000-000000000001', jsonb_build_array(
+    jsonb_build_object('legacy_id', 'CA-1', 'order_code', 'CA1', 'created_at', '2026-01-02T03:04:05Z'),
+    jsonb_build_object('legacy_id', 'CA-2', 'order_code', 'CA2'),
+    jsonb_build_object('legacy_id', 'CA-3', 'order_code', 'CA3', 'created_at', 'not a date'),
+    jsonb_build_object('legacy_id', 'CA-4', 'order_code', 'CA4', 'created_at', '2999-01-01T00:00:00Z'),
+    jsonb_build_object('legacy_id', 'CA-5', 'order_code', 'CA5', 'created_at', '1970-01-01T00:00:00Z'),
+    jsonb_build_object('legacy_id', 'CA-6', 'order_code', 'CA6', 'created_at', 12345)));
+  assert (r->>'inserted')::int = 6, 'all inserted: ' || r::text;
+  assert (select created_at from public.orders where legacy_id = 'CA-1') = timestamptz '2026-01-02 03:04:05+00', 'valid created_at kept';
+  assert (select count(*) from public.orders where legacy_id in ('CA-2', 'CA-3', 'CA-4', 'CA-5', 'CA-6') and created_at > now() - interval '1 hour' and created_at <= clock_timestamp()) = 5, 'invalid/missing -> now()';
+end $$;
+-- same security posture as before: owner only, authenticated only
+do $$
+begin
+  assert pg_temp.errm($q$select public.import_legacy_orders('22222222-0000-0000-0000-000000000002', '[{"legacy_id":"Z","order_code":"Z","created_at":"2026-01-01T00:00:00Z"}]')$q$) = 'FORBIDDEN', 'non-owner of W2 still forbidden';
+end $$;
+reset role;
+do $$
+declare p pg_proc;
+begin
+  select * into p from pg_proc where oid = 'public.import_legacy_orders(uuid,jsonb)'::regprocedure;
+  assert p.prosecdef and p.proconfig @> array['search_path=""'], 'security definer with empty search_path';
+  assert not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute'), 'authenticated only';
+end $$;
+
 rollback;

@@ -454,3 +454,13 @@ test('uploadOrderImage: studio-images bucket, <workspace>/orders/<name>, no upse
   await assert.rejects(api(bad).uploadOrderImage({ workspaceId: WS1, name: 'a.png', bytes, contentType: 'image/png' }), (e) => e.code === 'UPLOAD_FAILED' && /ảnh/.test(e.message));
   await assert.rejects(api(c).uploadOrderImage({ workspaceId: WS1, name: '../x.png', bytes, contentType: 'image/png' }), (e) => e.code === 'INVALID_PAYLOAD');
 });
+
+test('uploadOrderImage: bucket refusals (size/mime) are IMAGE_REJECTED, network and server errors stay UPLOAD_FAILED', async () => {
+  const bytes = new Uint8Array([1]);
+  const code = async (error) => api(fakeClient({ upload: () => ({ data: null, error }) })).uploadOrderImage({ workspaceId: WS1, name: 'a.png', bytes, contentType: 'image/png' }).then(() => null, (e) => e.code);
+  assert.equal(await code({ message: 'The object exceeded the maximum allowed size', statusCode: '413' }), 'IMAGE_REJECTED');
+  assert.equal(await code({ message: 'mime type image/gif is not supported' }), 'IMAGE_REJECTED');
+  assert.equal(await code({ message: 'Failed to fetch' }), 'UPLOAD_FAILED');
+  assert.equal(await code({ message: 'Internal error', statusCode: '500' }), 'UPLOAD_FAILED');
+  assert.equal(await code({ message: 'Invalid JWT', statusCode: '401' }), 'UPLOAD_FAILED');
+});

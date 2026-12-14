@@ -902,10 +902,15 @@
   <div id="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-title">
     <form class="auth-card" id="auth-form">
       <h1 id="auth-title">Đăng nhập Codi</h1>
-      <p>Nhập email đã được cấp quyền. Một lần đăng nhập dùng chung với Studio và Đơn hàng.</p>
-      <input id="auth-email" type="email" required autocomplete="email" placeholder="email@cuaban.com" />
-      <button id="auth-submit" type="submit">Gửi link đăng nhập</button>
+      <p id="auth-sub">Nhập email và mật khẩu của chủ shop.</p>
+      <input id="auth-email" type="email" required autocomplete="email" placeholder="Email" />
+      <input id="auth-password" type="password" required minlength="6" autocomplete="current-password" placeholder="Mật khẩu (ít nhất 6 ký tự)" />
+      <button id="auth-submit" type="submit">Đăng nhập</button>
       <div id="auth-status" role="status"></div>
+      <div style="text-align:center;margin-top:12px;font-size:13px;color:#64748b;">
+        <span id="auth-switch-text">Chưa có tài khoản?</span>
+        <a href="#" id="auth-switch" style="color:#0f172a;font-weight:700;">Đăng ký</a>
+      </div>
     </form>
   </div>
   <!-- ==================== HEADER ==================== -->
@@ -1490,17 +1495,32 @@
       const { data } = await client.auth.getSession();
       if (data.session) { setEmail(data.session); unlock(); }
       client.auth.onAuthStateChange((event, session) => { if (session) { setEmail(session); unlock(); } else lock(); });
+      let mode = 'login';
+      const setMode = (m) => {
+        mode = m; status('');
+        const reg = m === 'signup';
+        $('auth-title').textContent = reg ? 'Đăng ký tài khoản Codi' : 'Đăng nhập Codi';
+        $('auth-sub').textContent = reg ? 'Tạo tài khoản mới cho chủ shop bằng email và mật khẩu.' : 'Nhập email và mật khẩu của chủ shop.';
+        $('auth-submit').textContent = reg ? 'Đăng ký' : 'Đăng nhập';
+        $('auth-password').autocomplete = reg ? 'new-password' : 'current-password';
+        $('auth-switch-text').textContent = reg ? 'Đã có tài khoản?' : 'Chưa có tài khoản?';
+        $('auth-switch').textContent = reg ? 'Đăng nhập' : 'Đăng ký';
+      };
+      $('auth-switch').addEventListener('click', (e) => { e.preventDefault(); setMode(mode === 'login' ? 'signup' : 'login'); });
       $('auth-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = $('auth-submit'); btn.disabled = true; status('');
-        const u = new URL(location.href); u.search = ''; u.hash = '';
-        const { error } = await client.auth.signInWithOtp({
-          email: $('auth-email').value.trim(),
-          options: { emailRedirectTo: u.href, shouldCreateUser: false },
-        });
+        const email = $('auth-email').value.trim(), password = $('auth-password').value;
+        if (mode === 'signup') {
+          const u = new URL(location.href); u.search = ''; u.hash = '';
+          const { data: d, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: u.href } });
+          if (error) status(/registered|already/i.test(error.message) ? 'Email này đã có tài khoản. Hãy đăng nhập.' : 'Không đăng ký được: ' + error.message, false);
+          else if (!d.session) status('Đã đăng ký. Kiểm tra email để xác nhận, rồi quay lại đăng nhập.', true);
+        } else {
+          const { error } = await client.auth.signInWithPassword({ email, password });
+          if (error) status('Email hoặc mật khẩu chưa đúng.', false);
+        }
         btn.disabled = false;
-        if (error) status('Không gửi được link. Kiểm tra lại email (cần email đã được cấp quyền).', false);
-        else status('Kiểm tra email để mở link đăng nhập.', true);
       });
       $('auth-signout').addEventListener('click', async () => { await client.auth.signOut({ scope: 'local' }); });
     } catch (err) {

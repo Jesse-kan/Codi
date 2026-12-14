@@ -56,6 +56,20 @@ export const confirmSettlement = async (a) => { log('confirmSettlement', a); };
 export const saveSettings = async (a) => { log('saveSettings', a); };
 export const setFxOverride = async (a) => { log('setFxOverride', a); };
 export const telegramTest = async (id) => { log('telegramTest', id); };
+export const getOrder = async (id) => { log('getOrder', id); const d = S().details?.[id]; return d ? JSON.parse(JSON.stringify(d)) : null; };
+export const saveOrder = async (a) => { log('saveOrder', a);
+  if (S().conflict) throw new ConflictError({ by: 'Linh' });
+  const id = a.order.id ?? 'onew';
+  S().details ??= {};
+  S().details[id] = { id, status: 'pending', version: (a.expectedVersion ?? 0) + 1, tracking_step: 0, vn_ship: null, rate_locked: false, payments: [], open_reports: [],
+    activity: [{ actor_label: 'Mai', action: a.expectedVersion == null ? 'created' : 'edited', at: new Date().toISOString() }], customer_token: 'NEWTOK', ...S().details[id], ...a.order, items: a.order.items ?? S().details[id]?.items ?? [], version: (a.expectedVersion ?? 0) + 1 };
+  return S().details[id]; };
+export const setStep = async (a) => { log('setStep', a); };
+export const completeOrder = async (a) => { log('completeOrder', a); };
+export const cancelOrder = async (a) => { log('cancelOrder', a); };
+export const rotateCustomerLink = async (a) => { log('rotateCustomerLink', a); };
+export const customerLinkUrl = (token) => 'https://shop.example/Codi/don/#' + token;
+export const shareMessage = ({ customerName, orderCode, url }) => 'Chào ' + customerName + ', shop gửi link theo dõi đơn ' + orderCode + ': ' + url;
 `;
 
 const NOW = Date.now();
@@ -75,6 +89,25 @@ const data = () => ({
     o2: { actor_label: 'Linh', action: 'deposit_confirmed', at: iso(60 * 30) },
   },
   reports: [{ id: 'r1', kind: 'deposit', amount: 1250000, status: 'open', order: { id: 'o2', order_code: 'CD-002', customer_name: 'Hương Trà', version: 4 } }],
+  details: {
+    o1: { id: 'o1', order_code: 'CD-001', customer_name: XSS, customer_phone: '0901234567', eta: '7-10 ngày', notes: 'giao giờ HC', policy: 'Cọc 50%', currency: 'CNY', exchange_rate: 3650, rate_locked: false,
+      sale_price: 776500, profit: 10000, deposit_pct: 50, vn_ship: null, status: 'pending', tracking_step: 0, version: 1, customer_token: 'TOKEN-ABC',
+      items: [{ name: 'Áo khoác', variant: 'đen M', qty: 2, unit_price: 100, ship_fee: 10, fee_type: 'vnd', fee_val: 5000 }],
+      tracking: [{ leg: 'cn', code: 'SF123', carrier: 'SF' }], payments: [],
+      open_reports: [{ id: 'r9', kind: 'deposit', amount: 400000, status: 'open' }],
+      activity: [{ actor_label: 'Mai', action: 'created', at: iso(30) }, { actor_label: 'Linh', action: 'step_changed', detail: { from: 1, to: 2 }, at: iso(10) }] },
+    o2: { id: 'o2', order_code: 'CD-002', customer_name: 'Hương Trà', currency: 'CNY', exchange_rate: 3650, rate_locked: true, sale_price: 2500000, profit: 0, deposit_pct: 50, vn_ship: null,
+      status: 'deposited', tracking_step: 2, version: 4, customer_token: 'TOKEN-TWO',
+      items: [{ name: 'Giày', qty: 1, unit_price: 600, ship_fee: 0, fee_type: 'pct', fee_val: 10 }], tracking: [],
+      payments: [{ kind: 'deposit', amount: 1250000, confirmed_at: iso(60 * 30) }], open_reports: [], activity: [{ actor_label: 'Linh', action: 'deposit_confirmed', at: iso(60 * 30) }] },
+    o4: { id: 'o4', order_code: 'CD-004X', customer_name: 'Minh', currency: 'VND', exchange_rate: 1, rate_locked: true, sale_price: 2500000, profit: 0, deposit_pct: 50, vn_ship: 30000,
+      status: 'deposited', tracking_step: 4, version: 6, customer_token: 'TOKEN-FOUR',
+      items: [{ name: 'Túi', qty: 1, unit_price: 2500000, ship_fee: 0, fee_type: 'vnd', fee_val: 0 }], tracking: [],
+      payments: [{ kind: 'deposit', amount: 1250000, confirmed_at: iso(60 * 30) }], open_reports: [], activity: [] },
+    o3: { id: 'o3', order_code: 'CD-003', customer_name: 'Bảo Ngọc', currency: 'VND', exchange_rate: 1, rate_locked: true, sale_price: 890000, profit: 0, deposit_pct: 50, vn_ship: 0,
+      status: 'completed', tracking_step: 4, version: 7, customer_token: 'TOKEN-THREE',
+      items: [{ name: 'Váy', qty: 1, unit_price: 890000, ship_fee: 0, fee_type: 'vnd', fee_val: 0 }], tracking: [], payments: [{ kind: 'deposit', amount: 445000 }, { kind: 'settlement', amount: 445000 }], open_reports: [], activity: [] },
+  },
   settings: { shop_name: 'Shop Mai', shop_phone: '0909000111', bank_id: 'VCB', bank_number: '0123456789', bank_owner: 'NGUYEN THI MAI', deposit_policy: 'Cọc tối thiểu 50%, không hoàn cọc khi hủy.', default_deposit_pct: 50, telegram_chat_id: '' },
   fx: { rates: { CNY: 3600, USD: 25400, JPY: 170 }, overrides: { CNY: 3650, JPY: 165.5 } },
 });
@@ -86,6 +119,7 @@ function check(name, ok, extra = '') { results.push(`${ok ? 'PASS' : 'FAIL'}  ${
 const browser = await chromium.launch();
 async function open(stub, hash = '') {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await ctx.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -158,13 +192,13 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('#orders-list .order-card').length === 1);
     check('search by phone (debounced)', (await page.locator('#orders-list .code').textContent()) === 'CD-002');
     await page.locator('#orders-list .order-card').click();
-    await page.waitForSelector('text=Trình sửa đơn (sắp có)');
-    check('card tap opens #/don/<id> placeholder', page.url().endsWith('#/don/o2'));
+    await page.waitForSelector('#ed-form');
+    check('card tap opens the editor at #/don/<id>', page.url().endsWith('#/don/o2') && (await page.textContent('#ed-code')) === 'CD-002');
     await page.goto(`${base}/don-hang-staging/#/hom-nay`);
     await page.waitForSelector('#fab');
     await page.click('#fab');
-    await page.waitForSelector('text=Trình sửa đơn (sắp có)');
-    check('"+ Lên đơn mới" opens editor placeholder', true);
+    await page.waitForSelector('#ed-form');
+    check('"+ Lên đơn mới" opens the new-order editor', page.url().endsWith('#/don/moi') && (await page.inputValue('[data-f="orderCode"]')) === 'CD-004');
 
     // Cài đặt
     await page.click('.tab[data-tab="cai-dat"]');
@@ -211,6 +245,186 @@ try {
     await page.evaluate(() => { localStorage.setItem('codi_active_workspace', 'w1'); window.__fireSignedOut(); });
     await page.waitForSelector('dialog#dlg-login[open]');
     check('SIGNED_OUT clears the shop key and shows login', (await page.evaluate(() => localStorage.getItem('codi_active_workspace'))) === null);
+    await ctx.close();
+  }
+  // ---- order editor
+  {
+    const { ctx, page, pageErrors } = await open(data(), '#/don/moi');
+    await page.waitForSelector('#ed-form');
+    let w = await noHScroll(page);
+    check('editor (new): no horizontal scroll', w.sw <= w.iw, `${w.sw}<=${w.iw}`);
+    check('new: rate prefilled from shop override (CNY 3650), hint says so', (await page.inputValue('#ed-rate')) === '3650' && /tỷ giá riêng của shop/.test(await page.textContent('#ed-rate-hint')));
+    check('new: default deposit 50% from settings', (await page.inputValue('[data-f="depositPct"]')) === '50');
+    await page.fill('[data-f="customerName"]', 'Chị Lan');
+    await page.fill('[data-it="0"][data-f="name"]', 'Áo khoác');
+    await page.fill('[data-it="0"][data-f="unitPrice"]', '100');
+    await page.fill('[data-it="0"][data-f="qty"]', '2');
+    await page.fill('[data-it="0"][data-f="shipFee"]', '10');
+    await page.fill('[data-it="0"][data-f="feeVal"]', '5000');
+    check('item subtotal and totals computed (itemSubtotalVnd)', (await page.textContent('[data-sub="0"]')) === '776.500đ' && (await page.textContent('#sum-sale')) === '776.500đ' && (await page.textContent('#sum-dep')) === '388.250đ' && (await page.textContent('#sum-rem')) === '388.250đ' && (await page.textContent('#sum-profit')) === '10.000đ');
+    await page.click('[data-act="add-item"]');
+    check('add item renders item #2 with remove buttons', (await page.locator('#ed-items .item-card').count()) === 2 && (await page.locator('[data-act="rm-item"]').count()) === 2);
+    await page.click('[data-act="rm-item"][data-it="1"]');
+    check('remove item', (await page.locator('#ed-items .item-card').count()) === 1);
+    // currency without any rate
+    await page.selectOption('#ed-currency', 'AED');
+    check('currency with no rate: empty field + ask owner to enter one', (await page.inputValue('#ed-rate')) === '' && /Chưa có tỷ giá cho AED/.test(await page.textContent('#ed-rate-hint')));
+    await page.click('#ed-save');
+    check('save blocked without a rate (no saveOrder call)', /tỷ giá/i.test(await page.textContent('#ed-error')) && !(await calls(page)).some((c) => c[0] === 'saveOrder'));
+    await page.selectOption('#ed-currency', 'VND');
+    check('VND forces rate 1 and disables the field', (await page.inputValue('#ed-rate')) === '1' && (await page.isDisabled('#ed-rate')));
+    await page.selectOption('#ed-currency', 'CNY');
+    check('back to CNY: prefilled again and enabled', (await page.inputValue('#ed-rate')) === '3650' && !(await page.isDisabled('#ed-rate')));
+    await page.fill('[data-f="depositPct"]', '49');
+    await page.click('#ed-save');
+    check('deposit 49% rejected in Vietnamese', /50%/.test(await page.textContent('#ed-error')));
+    await page.click('[data-act="pct"][data-pct="70"]');
+    check('70% pill sets the field and recomputes', (await page.inputValue('[data-f="depositPct"]')) === '70' && (await page.textContent('#sum-dep')) === '543.550đ');
+    await page.click('[data-act="pct"][data-pct="50"]');
+    await page.click('[data-act="add-trk"]');
+    await page.fill('#ed-trk [data-f="code"]', 'SF999');
+    await page.fill('#ed-trk [data-f="carrier"]', 'SF Express');
+    await page.screenshot({ path: path.join(SHOTS, 'editor-moi.png'), fullPage: true });
+    w = await noHScroll(page); check('editor (new, filled): no horizontal scroll', w.sw <= w.iw, `${w.sw}<=${w.iw}`);
+    const small = await page.$$eval('#editor .btn, #editor .pill, #editor .input, #editor .stepbtn', (n) => n.filter((x) => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 44).length);
+    check('editor touch targets >= 44px', small === 0, `${small} too small`);
+    await page.click('#ed-save');
+    await page.waitForSelector('#ed-more');
+    const save = (await calls(page)).find((c) => c[0] === 'saveOrder')[1];
+    check('saveOrder: workspace, create (expectedVersion null), snake_case payload', save.workspaceId === 'w1' && save.expectedVersion === null && save.order.order_code === 'CD-004' && save.order.sale_price === 776500 && save.order.profit === 10000 && save.order.exchange_rate === 3650 && save.order.deposit_pct === 50 && save.order.items.length === 1 && save.order.items[0].subtotal_vnd === 776500 && save.order.tracking[0].code === 'SF999', JSON.stringify(save.order).slice(0, 200));
+    check('after create the URL is #/don/<new id> and history shows', page.url().endsWith('#/don/onew') && /Mai tạo đơn/.test(await page.innerText('[aria-label="Lịch sử"]')));
+    check('no page errors (new)', pageErrors.length === 0, pageErrors.join('; '));
+    await ctx.close();
+  }
+  {
+    const { ctx, page, pageErrors } = await open(data(), '#/don/o1');
+    await page.waitForSelector('#ed-form');
+    check('edit: fields prefilled, XSS name stays text', (await page.inputValue('[data-f="customerName"]')).includes('<img src=x') && (await page.locator('#editor img').count()) === 0 && !(await page.evaluate(() => window.__xss)));
+    check('edit: rate formatted vi-VN and enabled (not locked)', (await page.inputValue('#ed-rate')) === '3650' && !(await page.isDisabled('#ed-rate')));
+    check('edit: history list in Vietnamese', /Linh đổi bước \(Đã xác nhận → Đang chuẩn bị \/ Đặt hàng\)/.test(await page.innerText('[aria-label="Lịch sử"]')) && /Mai tạo đơn/.test(await page.innerText('[aria-label="Lịch sử"]')));
+    check('edit: open report card shown', (await page.locator('#ed-reports article.report').count()) === 1);
+    check('edit: token never rendered in the page', !(await page.content()).includes('TOKEN-ABC'));
+    await page.screenshot({ path: path.join(SHOTS, 'editor-o1.png'), fullPage: true });
+    let w = await noHScroll(page); check('editor (edit): no horizontal scroll', w.sw <= w.iw, `${w.sw}<=${w.iw}`);
+    // unsaved changes guard
+    await page.fill('[data-f="eta"]', '10-14 ngày');
+    await page.click('.stepbtn[data-step="2"]');
+    await page.waitForSelector('.toast:has-text("thay đổi chưa lưu")');
+    check('unsaved edits block actions with a message', !(await calls(page)).some((c) => c[0] === 'setStep'));
+    // save with conflict -> banner, reload clears it
+    await page.evaluate(() => { window.__STUB.conflict = true; });
+    await page.click('#ed-save');
+    await page.waitForSelector('#ed-conflict:not(.hidden)');
+    check('ConflictError on save: reload prompt names the other owner', /Linh/.test(await page.textContent('#ed-conflict-text')) && (await page.getByRole('button', { name: 'Tải lại bản mới' }).isVisible()));
+    await page.screenshot({ path: path.join(SHOTS, 'editor-conflict.png') });
+    await page.evaluate(() => { window.__STUB.conflict = false; });
+    await page.click('#ed-reload');
+    await page.waitForFunction(() => document.querySelector('#ed-conflict')?.classList.contains('hidden') && document.querySelector('[data-f="eta"]').value === '7-10 ngày');
+    check('reload prompt reloads the saved version', true);
+    await page.fill('[data-f="eta"]', '10-14 ngày');
+    await page.click('#ed-save');
+    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'saveOrder').length === 2);
+    const ed = (await calls(page)).filter((c) => c[0] === 'saveOrder')[1][1];
+    check('edit save sends id + expectedVersion 1 + full items', ed.expectedVersion === 1 && ed.order.id === 'o1' && ed.order.eta === '10-14 ngày' && ed.order.items.length === 1 && !('vn_ship' in ed.order));
+    await page.waitForSelector('#ed-more');
+    // step 4 dialog
+    await page.click('.stepbtn[data-step="4"]');
+    await page.waitForSelector('dialog#dlg-ship[open]');
+    check('step 4 opens "Phí ship nội địa VN" dialog', /Phí ship nội địa VN/.test(await page.textContent('#ship-title')));
+    await page.screenshot({ path: path.join(SHOTS, 'ship-dialog.png') });
+    await page.fill('#ship-amount', '');
+    await page.click('#ship-submit');
+    check('empty ship is rejected, no setStep call', /Nhập phí ship/.test(await page.textContent('#ship-error')) && !(await calls(page)).some((c) => c[0] === 'setStep'));
+    await page.fill('#ship-amount', 'abc');
+    await page.click('#ship-submit');
+    check('garbage ship is rejected', /Nhập phí ship/.test(await page.textContent('#ship-error')));
+    await page.fill('#ship-amount', '0');
+    await page.click('#ship-submit');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'setStep'));
+    const st = (await calls(page)).find((c) => c[0] === 'setStep')[1];
+    check('0 is accepted: setStep(step 4, vnShip 0, expectedVersion)', st.step === 4 && st.vnShip === 0 && st.orderId === 'o1' && st.expectedVersion === 2, JSON.stringify(st));
+    // step 2 without dialog
+    await page.waitForSelector('#ed-more');
+    await page.click('.stepbtn[data-step="3"]');
+    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'setStep').length === 2);
+    check('other steps call setStep directly with vnShip null', (await calls(page)).filter((c) => c[0] === 'setStep')[1][1].step === 3 && (await calls(page)).filter((c) => c[0] === 'setStep')[1][1].vnShip === undefined);
+    // deposit floor
+    await page.waitForSelector('#ed-more');
+    await page.getByRole('button', { name: 'Xác nhận đã nhận cọc' }).click();
+    await page.waitForSelector('dialog#dlg-confirm[open]');
+    check('manual deposit dialog prefilled from the customer report (400000)', (await page.inputValue('#confirm-amount')) === '400000');
+    await page.evaluate(() => { window.__STUB.floor = 15000; });
+    await page.click('#confirm-submit');
+    await page.waitForFunction(() => /thiếu/.test(document.getElementById('confirm-error').textContent));
+    check('FloorError text in the editor dialog', (await page.textContent('#confirm-error')) === 'Khách chuyển thiếu 15.000đ để đủ cọc 50%' && await page.isVisible('#confirm-copy'));
+    await page.screenshot({ path: path.join(SHOTS, 'editor-floor.png') });
+    await page.click('#confirm-copy');
+    check('shortfall message copied', /còn thiếu 15\.000đ/.test(await page.evaluate(() => navigator.clipboard.readText())));
+    await page.evaluate(() => { window.__STUB.floor = 0; });
+    await page.click('#confirm-submit');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'confirmDeposit' && c[1].orderId === 'o1' && c[1].amount === 400000));
+    check('confirmDeposit uses order id + version', true);
+    // share + rotate
+    await page.waitForSelector('#ed-more');
+    await page.getByRole('button', { name: 'Gửi link cho khách' }).click();
+    await page.waitForSelector('.toast:has-text("Đã copy tin nhắn")');
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    check('share message copied in the agreed wording', clip === `Chào <img src=x onerror="window.__xss=1">Lan, shop gửi link theo dõi đơn CD-001: https://shop.example/Codi/don/#TOKEN-ABC`, clip);
+    await page.getByRole('button', { name: 'Đổi link' }).click();
+    await page.waitForSelector('dialog#dlg-ask[open]');
+    check('rotate asks first and explains the old link dies', /Link cũ sẽ ngừng hoạt động/.test(await page.textContent('#ask-text')));
+    await page.screenshot({ path: path.join(SHOTS, 'doi-link.png') });
+    await page.click('#ask-cancel');
+    check('declining the rotate dialog calls nothing', !(await calls(page)).some((c) => c[0] === 'rotateCustomerLink'));
+    await page.getByRole('button', { name: 'Đổi link' }).click();
+    await page.click('#ask-ok');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'rotateCustomerLink'));
+    check('confirming rotate calls rotateCustomerLink with the version', (await calls(page)).find((c) => c[0] === 'rotateCustomerLink')[1].expectedVersion === 2);
+    // cancel order
+    await page.waitForSelector('#ed-more');
+    await page.getByRole('button', { name: 'Hủy đơn' }).click();
+    await page.waitForSelector('dialog#dlg-ask[open]');
+    await page.click('#ask-ok');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'cancelOrder'));
+    check('cancel order asks, then calls cancelOrder', true);
+    check('no page errors (edit)', pageErrors.length === 0, pageErrors.join('; '));
+    await ctx.close();
+  }
+  {
+    // locked order after deposit, then settlement, then completed
+    const { ctx, page } = await open(data(), '#/don/o2');
+    await page.waitForSelector('#ed-form');
+    check('locked rate/currency/prices after payment', (await page.isDisabled('#ed-currency')) && (await page.isDisabled('#ed-rate')) && (await page.isDisabled('[data-it="0"][data-f="unitPrice"]')) && (await page.isDisabled('[data-f="depositPct"]')) && (await page.locator('[data-act="add-item"]').count()) === 0);
+    check('names, customer and tracking still editable', !(await page.isDisabled('[data-it="0"][data-f="name"]')) && !(await page.isDisabled('[data-f="customerName"]')));
+    check('no settlement button until vn_ship is known', (await page.getByRole('button', { name: /Xác nhận thanh toán nốt/ }).count()) === 0 && /nhập phí ship nội địa VN/.test(await page.innerText('[aria-label="Thanh toán"]')));
+    await page.fill('[data-it="0"][data-f="name"]', 'Giày da');
+    await page.click('#ed-save');
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'saveOrder'));
+    const sv = (await calls(page)).find((c) => c[0] === 'saveOrder')[1].order;
+    check('locked save omits frozen fields (no ORDER_LOCKED/RATE_LOCKED on a name edit)', !['items', 'sale_price', 'profit', 'deposit_pct', 'currency', 'exchange_rate'].some((k) => k in sv) && sv.customer_name === 'Hương Trà', Object.keys(sv).join());
+    await page.screenshot({ path: path.join(SHOTS, 'editor-o2.png'), fullPage: true });
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open(data(), '#/don/o4');
+    await page.waitForSelector('#ed-form');
+    const btn = page.getByRole('button', { name: /Xác nhận thanh toán nốt/ });
+    check('settlement button shows the amount due (2.500.000 + 30.000 - 1.250.000)', (await btn.textContent()).includes('1.280.000đ'));
+    await btn.click();
+    await page.waitForSelector('dialog#dlg-confirm[open]');
+    check('settlement dialog prefilled with the due amount', (await page.inputValue('#confirm-amount')) === '1280000' && /tất toán/.test(await page.textContent('#confirm-title')));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open(data(), '#/don/o3');
+    await page.waitForSelector('#ed-form');
+    check('completed order is read-only: no save, no actions', (await page.locator('#ed-save').count()) === 0 && (await page.isDisabled('[data-f="customerName"]')) && (await page.getByRole('button', { name: 'Hủy đơn' }).count()) === 0 && (await page.isDisabled('.stepbtn[data-step="1"]')));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open(data(), '#/don/khong-co');
+    await page.waitForSelector('text=Không tìm thấy đơn');
+    check('unknown order id shows a calm message', true);
     await ctx.close();
   }
   // ---- two shops -> picker

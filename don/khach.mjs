@@ -1,5 +1,6 @@
 // Customer order page logic (Task 10). DOM is built only with createElement/textContent; no innerHTML anywhere.
-// The token lives after "#", is removed from the address bar at once and is kept only in this module's memory.
+// The token lives in the URL fragment ("#<token>"): browsers never send the fragment to a server or in Referer,
+// and this code never logs it or writes it into the DOM. It also stays in memory so a retry needs no re-read.
 import { BANK_BINS, depositFor } from '../shared/money.mjs';
 
 export const NOT_FOUND_MESSAGE = 'Link không còn hiệu lực. Vui lòng nhắn shop để nhận link mới.';
@@ -49,7 +50,7 @@ function mk(doc, tag, attrs, ...kids) {
   return el;
 }
 const str = (v) => (v == null ? '' : String(v));
-const safeImg = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
+const safeImg = (u) => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : null);
 
 async function copyText(text, clipboard, doc) {
   try {
@@ -71,6 +72,8 @@ function copyBtn(doc, opts, value, label, visible = 'Sao chép') {
   b.addEventListener('click', async () => {
     const ok = await copyText(value, opts.clipboard, doc);
     b.textContent = ok ? 'Đã sao chép' : 'Không sao chép được';
+    const live = doc.querySelector('.copy-live');
+    if (live) live.textContent = ok ? 'Đã sao chép' : 'Không sao chép được';
     const t = setTimeout(() => { b.textContent = visible; }, 1800);
     if (t && t.unref) t.unref();
   });
@@ -100,6 +103,7 @@ export function render(view, root, opts = {}) {
   const step = Math.min(4, Math.max(0, Number(view.step) || 0));
   const busy = opts.busy || null;
   const wrap = mk(doc, 'article', { class: 'wrap' });
+  wrap.appendChild(mk(doc, 'p', { class: 'sr copy-live', 'aria-live': 'polite' }));
 
   wrap.appendChild(mk(doc, 'header', { class: 'head' },
     mk(doc, 'p', { class: 'shop' }, str(view.shopName)),
@@ -107,7 +111,7 @@ export function render(view, root, opts = {}) {
     mk(doc, 'p', { class: 'hello' }, 'Chào ' + str(view.customerName))));
 
   // live region for in-page feedback (server messages on 409 etc.)
-  if (opts.error) wrap.appendChild(mk(doc, 'p', { class: 'inline-error', role: 'alert' }, str(opts.error)));
+  if (opts.error) wrap.appendChild(mk(doc, 'p', { class: 'inline-error', role: 'alert', tabindex: '-1' }, str(opts.error)));
 
   if (view.status === 'cancelled') wrap.appendChild(mk(doc, 'p', { class: 'banner banner-bad', role: 'status' }, 'Đơn đã hủy'));
   if (view.status === 'completed') wrap.appendChild(mk(doc, 'p', { class: 'banner banner-ok', role: 'status' }, 'Đơn đã hoàn tất. Cảm ơn bạn!'));
@@ -155,7 +159,7 @@ export function render(view, root, opts = {}) {
   }
   const sums = mk(doc, 'div', { class: 'sums' }, row(doc, 'Tổng đơn', formatVnd(total)));
   if (hasShip) sums.appendChild(row(doc, 'Phí ship', formatVnd(view.vnShip)));
-  if (paidDep > 0) sums.appendChild(row(doc, `Đã cọc (${Number(view.depositPct) || 0}%)`, formatVnd(paidDep)));
+  if (paidDep > 0) sums.appendChild(row(doc, 'Đã cọc', formatVnd(paidDep)));
   if (paidSet > 0) sums.appendChild(row(doc, 'Đã tất toán', formatVnd(paidSet)));
   if (view.status !== 'cancelled') sums.appendChild(row(doc, 'Còn lại', formatVnd(remaining), 'strong'));
   itemsSec.appendChild(sums);
@@ -199,7 +203,9 @@ export function render(view, root, opts = {}) {
         pay.appendChild(holder);
         const fallback = () => {
           if (img.parentNode) {
-            holder.replaceChild(mk(doc, 'p', { class: 'muted qr-fallback' }, 'Không tạo được mã QR. Hãy chuyển khoản theo thông tin bên dưới.'), img);
+            holder.replaceChild(mk(doc, 'p', { class: 'muted qr-fallback' }, info
+              ? 'Không tạo được mã QR. Hãy chuyển khoản theo thông tin bên dưới.'
+              : 'Không tạo được mã QR. Vui lòng nhắn shop để nhận thông tin chuyển khoản.'), img);
           }
         };
         Promise.resolve().then(() => (opts.qrToDataUrl ? opts.qrToDataUrl(view.qr.payload) : Promise.reject(new Error('no qr'))))
@@ -215,6 +221,7 @@ export function render(view, root, opts = {}) {
         pay.appendChild(mk(doc, 'p', { class: 'muted small' }, 'Quét mã bằng app ngân hàng. Giữ nguyên nội dung chuyển khoản để shop nhận ra đơn.'));
 
         if (view.reportOpen) {
+          pay.appendChild(mk(doc, 'p', { class: 'muted small', tabindex: '-1', 'data-report-done': true }, 'Shop sẽ xác nhận khi nhận được tiền.'));
           const done = mk(doc, 'button', { type: 'button', class: 'btn btn-primary' }, 'Đã báo shop, chờ shop xác nhận');
           done.disabled = true;
           pay.appendChild(done);
@@ -270,17 +277,24 @@ export function createApp({ win, root, fetchImpl, baseUrl, qrToDataUrl, clipboar
   const doFetch = fetchImpl || ((...a) => win.fetch(...a));
   const qr = qrToDataUrl || defaultQr(win);
   const clip = clipboard || (win.navigator && win.navigator.clipboard) || null;
-  let token = null;       // memory only
+  let token = null;       // in-memory copy of the fragment token
   let view = null;
   let busy = null;
   let error = '';
-  const call = (action, extra) => callOrderLink(doFetch, baseUrl, token, action, extra);
+  let gen = 0;            // bumped on every load and token change; responses from older generations are dropped
+  const call = (tk, action, extra) => callOrderLink(doFetch, baseUrl, tk, action, extra);
   const message = (r, fallback) => (r.body && typeof r.body.message === 'string' && r.body.message.length < 300 ? r.body.message : fallback);
+  const okView = (r) => r.status === 200 && r.body && typeof r.body.orderCode === 'string';
 
   function paint(focus) {
     render(view, root, { onChoose: chooseDeposit, onReport: reportTransfer, qrToDataUrl: qr, clipboard: clip, busy, error, focus });
   }
   function showNotice(msg) { view = null; render({ message: msg }, root, {}); }
+  function showLoading() {
+    const doc = root.ownerDocument;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    root.appendChild(mk(doc, 'p', { class: 'loading', role: 'status' }, 'Đang tải đơn hàng…'));
+  }
   function showRetry(msg) {
     view = null;
     const doc = root.ownerDocument;
@@ -290,34 +304,50 @@ export function createApp({ win, root, fetchImpl, baseUrl, qrToDataUrl, clipboar
     root.appendChild(mk(doc, 'section', { class: 'notice', role: 'alert' }, mk(doc, 'p', {}, msg), b));
   }
 
+  // Reads the fragment token. A different token resets all state; the URL is left alone.
   function takeToken() {
     const t = tokenFromHash(win.location.hash);
-    if (t) {
-      token = t;
-      try { win.history.replaceState(null, '', win.location.pathname + (win.location.search || '')); } catch { /* ignore */ }
-    }
+    if (t && t !== token) { token = t; view = null; busy = null; error = ''; gen++; showLoading(); }
     return t;
   }
 
   async function load() {
     takeToken();
-    if (!token) { showNotice(NOT_FOUND_MESSAGE); return; }
+    if (!token) { gen++; showNotice(NOT_FOUND_MESSAGE); return; }
+    const my = ++gen;
+    const tk = token;
     error = '';
-    const r = await call('view');
-    if (r.status === 200 && r.body && typeof r.body.orderCode === 'string') { view = r.body; paint(); return; }
+    const r = await call(tk, 'view');
+    if (my !== gen) return;
+    if (okView(r)) { view = r.body; paint(); return; }
     if (r.status === 404) { showNotice(message(r, NOT_FOUND_MESSAGE)); return; }
     showRetry(r.status === 0 ? OFFLINE_MESSAGE : GENERIC_MESSAGE);
   }
 
   async function act(name, action, extra, focus) {
     if (busy || !token || !view) return;
+    const my = gen;
+    const tk = token;
     busy = name; error = ''; paint(focus);
-    const r = await call(action, extra);
+    const r = await call(tk, action, extra);
+    if (my !== gen) return;
     busy = null;
-    if (r.status === 200 && r.body && typeof r.body.orderCode === 'string') { view = r.body; paint(focus); return; }
+    if (okView(r)) {
+      view = r.body;
+      paint(name === 'report' ? '[data-report-done]' : focus);
+      return;
+    }
     if (r.status === 404) { showNotice(message(r, NOT_FOUND_MESSAGE)); return; }
     error = r.status === 0 ? OFFLINE_MESSAGE : message(r, GENERIC_MESSAGE);
-    paint(focus);
+    paint('[role="alert"]');
+    if (r.status === 409) {
+      // The page may be out of date (shop confirmed, order closed): refresh quietly and keep the message.
+      const g = ++gen;
+      const r2 = await call(tk, 'view');
+      if (g !== gen) return;
+      if (okView(r2)) { view = r2.body; paint('[role="alert"]'); }
+      else if (r2.status === 404) showNotice(message(r2, NOT_FOUND_MESSAGE));
+    }
   }
 
   async function chooseDeposit(pct) {
@@ -332,7 +362,10 @@ export function createApp({ win, root, fetchImpl, baseUrl, qrToDataUrl, clipboar
   }
 
   function start() {
-    win.addEventListener('hashchange', () => { if (tokenFromHash(win.location.hash)) load(); });
+    win.addEventListener('hashchange', () => {
+      const t = tokenFromHash(win.location.hash);
+      if (t && t !== token) load();
+    });
     win.addEventListener('online', () => { if (!view && token) load(); });
     return load();
   }

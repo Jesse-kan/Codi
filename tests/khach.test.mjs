@@ -217,6 +217,32 @@ test('copy falls back and reports failure without throwing', async () => {
   assert.match(b.textContent, /Không sao chép được/);
 });
 
+test('QR fallback without bank rows tells the customer to message the shop', async () => {
+  const { root } = dom();
+  render(baseView({ qr: { payload: 'garbage', note: 'COC CD-001' } }), root, { qrToDataUrl: noop });
+  await new Promise((r) => setTimeout(r, 0));
+  render(baseView({ qr: { payload: 'garbage', note: 'COC CD-001' } }), root, { qrToDataUrl: () => Promise.reject(new Error('x')) });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.match(text(root), /Không tạo được mã QR\. Vui lòng nhắn shop/);
+  assert.ok(!/theo thông tin bên dưới/.test(text(root)));
+});
+
+test('only https image URLs are used', () => {
+  const { root } = dom();
+  render(baseView({ items: [{ name: 'a', variant: '', qty: 1, subtotalVnd: 1, imageUrl: 'http://img.example/a.jpg' }, { name: 'b', variant: '', qty: 1, subtotalVnd: 1, imageUrl: 'https://img.example/b.jpg' }] }), root, { qrToDataUrl: noop });
+  assert.deepEqual([...root.querySelectorAll('img.thumb')].map((i) => i.getAttribute('src')), ['https://img.example/b.jpg']);
+});
+
+test('copy gives aria-live feedback', async () => {
+  const { root } = dom();
+  render(baseView(), root, { qrToDataUrl: noop, clipboard: { writeText: async () => {} } });
+  btn(root, /Sao chép nội dung/).click();
+  await new Promise((r) => setTimeout(r, 0));
+  const live = root.querySelector('[aria-live]');
+  assert.ok(live);
+  assert.match(live.textContent, /Đã sao chép/);
+});
+
 test('missing QR library shows a text fallback instead of a broken image', async () => {
   const { root } = dom();
   render(baseView(), root, { qrToDataUrl: () => Promise.reject(new Error('no lib')) });
@@ -257,7 +283,7 @@ function fakeFetch(handler) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-test('app: token leaves the URL immediately, view call is no-store, token never logged', async () => {
+test('app: token stays in the hash (never sent to server in the URL), view call is no-store, token never logged', async () => {
   const { document, root } = dom();
   const { win, calls } = fakeWin('#' + TOKEN, document);
   const logged = [];
@@ -267,9 +293,9 @@ test('app: token leaves the URL immediately, view call is no-store, token never 
     const f = fakeFetch(() => ({ status: 200, body: baseView() }));
     const app = createApp({ win, root, fetchImpl: f, baseUrl: 'https://x.supabase.co', qrToDataUrl: noop });
     const p = app.load();
-    assert.deepEqual(calls.replace, ['/Codi/don/']);
-    assert.equal(win.location.hash, '');
     await p;
+    assert.deepEqual(calls.replace, []); // the fragment stays: reload and re-open keep working
+    assert.equal(win.location.hash, '#' + TOKEN);
     assert.equal(f.calls.length, 1);
     assert.equal(f.calls[0].url, 'https://x.supabase.co/functions/v1/order-link');
     assert.equal(f.calls[0].init.method, 'POST');
@@ -377,7 +403,7 @@ test('app: a 409 on choose keeps the page and shows the server message inline', 
   assert.ok(root.querySelector('[role="alert"]'));
 });
 
-test('app: hashchange with a new token reloads and strips it again', async () => {
+test('app: hashchange with a new token reloads', async () => {
   const { document, root } = dom();
   const { win, calls, listeners } = fakeWin('#' + TOKEN, document);
   const f = fakeFetch(() => ({ status: 200, body: baseView() }));
@@ -388,5 +414,110 @@ test('app: hashchange with a new token reloads and strips it again', async () =>
   listeners.hashchange[0]();
   await tick();
   assert.equal(f.calls[f.calls.length - 1].body.token, 'B'.repeat(43));
-  assert.equal(calls.replace.length, 2);
+  assert.equal(calls.replace.length, 0);
+});
+
+test('app: no QRCode global on the page -> text fallback, not a broken image', async () => {
+  const { document, root } = dom();
+  const { win } = fakeWin('#' + TOKEN, document);
+  const f = fakeFetch(() => ({ status: 200, body: baseView() }));
+  await createApp({ win, root, fetchImpl: f, baseUrl: 'https://x' }).load(); // default qr, win.QRCode undefined
+  await tick();
+  assert.equal(root.querySelector('img.qr'), null);
+  assert.match(text(root), /Không tạo được mã QR/);
+  assert.match(text(root), /0123456789/);
+});
+
+test('app: reload with the same hash re-fetches the order with the same token', async () => {
+  const { document, root } = dom();
+  const { win } = fakeWin('#' + TOKEN, document);
+  const f = fakeFetch(() => ({ status: 200, body: baseView() }));
+  await createApp({ win, root, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop }).load();
+  const { root: root2 } = dom();
+  await createApp({ win, root: root2, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop }).load();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.calls[1].body, { action: 'view', token: TOKEN });
+  assert.match(text(root2), /Codi Shop/);
+  assert.ok(!text(root2).includes(MSG));
+});
+
+test('app: 500 on view shows a generic message and retry', async () => {
+  const { document, root } = dom();
+  const { win } = fakeWin('#' + TOKEN, document);
+  const f = fakeFetch(() => ({ status: 500, body: { message: 'internal detail' } }));
+  await createApp({ win, root, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop }).load();
+  assert.match(text(root), /Có lỗi xảy ra, vui lòng thử lại/);
+  assert.ok(!text(root).includes('internal detail'));
+  assert.ok(btn(root, /Thử lại/));
+});
+
+test('app: 500 on an action keeps the page and shows an inline message', async () => {
+  const { document, root } = dom();
+  const { win } = fakeWin('#' + TOKEN, document);
+  const f = fakeFetch(({ body }) => body.action === 'report_transfer' ? { status: 500, body: { message: 'Có lỗi xảy ra, vui lòng thử lại.' } } : { status: 200, body: baseView() });
+  const app = createApp({ win, root, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop });
+  await app.load();
+  await app.reportTransfer();
+  assert.match(text(root), /Codi Shop/);
+  assert.ok(root.querySelector('[role="alert"]'));
+  const b = btn(root, /^Tôi đã chuyển khoản/);
+  assert.ok(b && !b.disabled); // can try again
+});
+
+test('app: 409 keeps the inline error and refreshes the view (chooser gone once deposit is paid)', async () => {
+  const { document, root } = dom();
+  const { win } = fakeWin('#' + TOKEN, document);
+  let views = 0;
+  const f = fakeFetch(({ body }) => {
+    if (body.action === 'choose_deposit') return { status: 409, body: { message: 'Shop đã nhận cọc, không đổi được mức cọc' } };
+    views++;
+    return { status: 200, body: views === 1 ? baseView() : baseView({ status: 'deposited', paid: { deposit: 615001, settlement: 0 }, due: 0, dueKind: null, qr: null }) };
+  });
+  const app = createApp({ win, root, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop });
+  await app.load();
+  root.querySelector('[data-pct="70"]').click();
+  await tick();
+  assert.match(text(root), /Shop đã nhận cọc/);
+  assert.ok(root.querySelector('[role="alert"]'));
+  assert.equal(root.querySelectorAll('[data-pct]').length, 0);
+  assert.equal(f.calls.map((c) => c.body.action).join(','), 'view,choose_deposit,view');
+});
+
+test('app: stale response for token A never overwrites token B, actions use B', async () => {
+  const { document, root } = dom();
+  const { win, listeners } = fakeWin('#' + 'A'.repeat(43), document);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const f = fakeFetch(async ({ body }) => {
+    if (body.token === 'A'.repeat(43)) { await gate; return { status: 200, body: baseView({ shopName: 'Shop A' }) }; }
+    return { status: 200, body: baseView({ shopName: 'Shop B' }) };
+  });
+  const app = createApp({ win, root, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop });
+  const first = app.start();
+  win.location.hash = '#' + 'B'.repeat(43);
+  listeners.hashchange[0]();
+  await tick();
+  assert.match(text(root), /Shop B/);
+  release();
+  await first;
+  await tick();
+  assert.match(text(root), /Shop B/);
+  assert.ok(!/Shop A/.test(text(root)));
+  root.querySelector('[data-pct="70"]').click();
+  await tick();
+  const acts = f.calls.filter((c) => c.body.action === 'choose_deposit');
+  assert.equal(acts.length, 1);
+  assert.equal(acts[0].body.token, 'B'.repeat(43));
+});
+
+test('app: hashchange to the same token does not reload', async () => {
+  const { document, root } = dom();
+  const { win, listeners } = fakeWin('#' + TOKEN, document);
+  const f = fakeFetch(() => ({ status: 200, body: baseView() }));
+  const app = createApp({ win, root, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop });
+  app.start();
+  await tick();
+  listeners.hashchange[0]();
+  await tick();
+  assert.equal(f.calls.length, 1);
 });

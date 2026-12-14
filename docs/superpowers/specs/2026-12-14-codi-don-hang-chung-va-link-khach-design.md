@@ -27,6 +27,9 @@ Khách hàng cần một cách đơn giản nhất có thể để xem đơn c�
 8. Xác nhận tiền vào **làm tay**: khách bấm "Tôi đã chuyển khoản" thì app báo qua Telegram và hiện thẻ "Xác nhận tiền vào" trong app. Một chủ shop bấm "Đã nhận tiền" và ghi số tiền thực nhận.
 9. Chuyển dữ liệu cũ một lần, từ localStorage của app đang dùng thật lên Supabase.
 10. Google Sheets tiếp tục được cập nhật, chỉ để xem và đối chiếu.
+11. **Sẵn sàng cho nhiều shop** (người dùng muốn sau này bán app cho các chủ shop khác):
+    - Trang web không ghi cứng mã shop. Sau khi đăng nhập, app hỏi Supabase người này thuộc những shop nào. Có một shop thì vào thẳng, nhiều shop thì cho chọn, không thuộc shop nào thì báo "Tài khoản chưa thuộc shop nào".
+    - Mỗi shop tự nhập chat Telegram nhận thông báo trong Cài đặt, có nút "Gửi tin thử". Bot dùng chung một bot của Codi. Thông báo của shop này không bao giờ gửi sang chat của shop khác.
 
 ## 3. Ngoài phạm vi (làm sau, thiết kế riêng)
 
@@ -34,6 +37,7 @@ Khách hàng cần một cách đơn giản nhất có thể để xem đơn c�
 - Kho đồ nhận video, tách ảnh sản phẩm từ video, đăng Reels/TikTok.
 - Tự động xác nhận tiền vào qua SePay hoặc Casso.
 - Zalo.
+- Dự án "Bán cho nhiều shop": trang tự đăng ký shop, trang quản trị, thu phí và dùng thử, Google Sheets riêng cho từng shop, điều khoản sử dụng và chính sách bảo mật (Nghị định 13/2023), xin Meta duyệt ứng dụng và TikTok kiểm duyệt cho nhiều shop.
 - Tài khoản khách có đăng nhập, khách tự đặt hàng hoặc xem danh mục sản phẩm.
 
 ## 4. Không được xảy ra (dù app vẫn "chạy")

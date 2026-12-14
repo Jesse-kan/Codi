@@ -126,9 +126,9 @@
 
   <div id="toasts" role="status" aria-live="polite"></div>
 
-  <dialog id="dlg-login">
+  <dialog id="dlg-login" aria-labelledby="login-title">
     <form id="form-login">
-      <h2>Đăng nhập Codi</h2>
+      <h2 id="login-title">Đăng nhập Codi</h2>
       <label class="field" for="login-email">Email đã được cấp quyền
         <input id="login-email" class="input" type="email" required autocomplete="email" />
       </label>
@@ -163,7 +163,7 @@
   <script type="module">
     import * as api from './orders-api.mjs';
     import {
-      esc, STATUS_CHIPS, formatVnd, parseMoneyInput, orderCardHtml, reportCardHtml, shortfallMessage,
+      esc, STATUS_CHIPS, formatVnd, parseMoneyInput, parseRateInput, orderCardHtml, reportCardHtml, shortfallMessage,
     } from './view.mjs';
     import { BANK_BINS } from '../shared/money.mjs';
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
@@ -221,12 +221,13 @@
     });
     $('btn-signout').addEventListener('click', (e) => busy(e.currentTarget, async () => {
       try { await api.signOut(); } catch (err) { toast(errText(err), 'error'); return; }
-      await teardown(); showLogin();
+      clearActiveShop(); await teardown(); showLogin();
     }));
     $('btn-switch').addEventListener('click', () => { teardown(); showPicker(); });
 
+    function clearActiveShop() { try { localStorage.removeItem('codi_active_workspace'); } catch { /* blocked storage */ } }
     async function teardown() {
-      S.ws = null; S.nav++;
+      S.ws = null; S.nav++; S.q = ''; S.status = null;
       if (S.unsub) { try { S.unsub(); } catch { /* already closed */ } S.unsub = null; }
     }
 
@@ -237,6 +238,7 @@
       S.workspaces = await api.listWorkspaces();
       $('btn-switch').classList.toggle('hidden', S.workspaces.length < 2);
       if (S.workspaces.length === 0) {
+        clearActiveShop();
         setMode('empty'); setShopName('Codi Đơn hàng');
         showHero('Tài khoản chưa thuộc shop nào', 'Nhờ chủ shop mời email này vào shop qua Codi Studio, rồi đăng nhập lại.');
         return;
@@ -253,7 +255,7 @@
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn btn-ghost';
         b.textContent = w.shopName || 'Shop chưa đặt tên';
-        b.addEventListener('click', () => busy(b, async () => { api.setActiveWorkspace(w.id); await enter(w); }));
+        b.addEventListener('click', () => busy(b, async () => { S.q = ''; S.status = null; api.setActiveWorkspace(w.id); await enter(w); }));
         box.appendChild(b);
       }
     }
@@ -516,10 +518,11 @@
         const msg = $('tg-msg'); msg.className = 'small'; msg.textContent = '';
         const chat = nz('s-tg');
         if (!chat) { msg.className = 'err small'; msg.textContent = 'Nhập chat Telegram trước khi gửi tin thử.'; return; }
+        if (!/^(-?\d{5,20}|@[A-Za-z0-9_]{4,})$/.test(chat)) { msg.className = 'err small'; msg.textContent = 'Chat Telegram chưa đúng (dãy số, ví dụ -1001234567890, hoặc @tên_kênh).'; return; }
         try {
           if (chat !== savedTg) {
-            const c = collect(); if (c.error) { msg.className = 'err small'; msg.textContent = c.error; return; }
-            await save(c.settings);
+            await api.saveSettings({ workspaceId: S.ws.id, settings: { telegram_chat_id: chat } });
+            savedTg = chat; toast('Đã lưu chat Telegram', 'ok');
           }
           await api.telegramTest(S.ws.id);
           msg.className = 'ok small'; msg.textContent = 'Đã gửi tin thử, kiểm tra Telegram của bạn.';
@@ -554,9 +557,9 @@
       $('fx-list').addEventListener('click', (e) => { const b = e.target.closest('.fxitem'); if (b) pick(b.dataset.code); });
       $('fx-save').addEventListener('click', (e) => busy(e.currentTarget, async () => {
         const err = $('fx-error'); err.textContent = '';
-        const raw = $('fx-val').value.replace(/\s+/g, '').replace(',', '.');
+        const raw = $('fx-val').value.trim();
         let val = null;
-        if (raw !== '') { val = Number(raw); if (!Number.isFinite(val) || val <= 0) { err.textContent = 'Tỷ giá phải là số lớn hơn 0.'; return; } }
+        if (raw !== '') { val = parseRateInput(raw); if (val === null) { err.textContent = 'Tỷ giá không hợp lệ. Ví dụ: 25.400 hoặc 0,15 (dấu chấm ngăn nghìn, dấu phẩy thập phân).'; return; } }
         try {
           await api.setFxOverride({ workspaceId: S.ws.id, code: picked, vndPerUnit: val });
           if (val === null) delete fx.overrides[picked]; else fx.overrides[picked] = val;
@@ -569,6 +572,7 @@
     // ------------------------------------------------------------ boot
     (async () => {
       try {
+        try { await api.onSignedOut(() => { clearActiveShop(); teardown(); showLogin(); }); } catch { /* optional */ }
         if (!await api.session()) { showLogin(); return; }
         await afterLogin();
       } catch (e) {

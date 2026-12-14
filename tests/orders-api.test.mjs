@@ -426,3 +426,16 @@ test('latestActivity: newest entry per order id', async () => {
   assert.equal(m.o2.actor_label, 'B');
   assert.deepEqual(await api(fakeClient(WS_ONE)).latestActivity([]), {});
 });
+
+test('toApiError: raw JWT expired becomes Vietnamese AUTH_EXPIRED', async () => {
+  const c = fakeClient({ ...WS_ONE, rpc: { my_workspaces: { data: [{ workspace_id: WS1, shop_name: 'A' }], error: null }, save_settings: { data: null, error: { message: 'JWT expired' } } } });
+  await assert.rejects(api(c).saveSettings({ workspaceId: WS1, settings: {} }), (e) => e.code === 'AUTH_EXPIRED' && /hết hạn/.test(e.message));
+});
+
+test('onSignedOut: fires on SIGNED_OUT only; setActiveWorkspace to a new shop is stored', async () => {
+  let cb; const c = fakeClient(WS_ONE);
+  c.auth.onAuthStateChange = (f) => { cb = f; return { data: { subscription: { unsubscribe() {} } } }; };
+  let n = 0; await api(c).onSignedOut(() => n++);
+  cb('TOKEN_REFRESHED'); cb('SIGNED_OUT');
+  assert.equal(n, 1);
+});

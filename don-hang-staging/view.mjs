@@ -52,8 +52,18 @@ export function activityLine(a, now = new Date()) {
 
 /** "1.230.001", " 750 000đ " -> number; blank or no digits -> NaN. */
 export function parseMoneyInput(s) {
-  const d = String(s ?? '').replace(/\D/g, '');
+  const t = String(s ?? '').trim();
+  if (t.includes(',')) return NaN; // vi-VN decimal comma: whole dong only, never silently x100
+  const d = t.replace(/\D/g, '');
   return d ? Number(d) : NaN;
+}
+
+/** vi-VN rate: "." thousands, "," decimal. "25.400" -> 25400, "0,15" -> 0.15; malformed or <= 0 -> null. */
+export function parseRateInput(s) {
+  const t = String(s ?? '').replace(/\s+/g, '');
+  if (!/^\d{1,3}(\.\d{3})+(,\d+)?$|^\d+(,\d+)?$/.test(t)) return null;
+  const n = Number(t.replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 export function orderCardHtml(o, now = new Date()) {

@@ -78,6 +78,9 @@ function parseDetail(d) {
 export function toApiError(error) {
   if (error instanceof OrdersApiError) return error;
   const raw = String(error?.message ?? '').trim();
+  if (/jwt expired|invalid jwt|jwt.*(malformed|invalid)|not authenticated|auth session missing/i.test(raw)) {
+    return new OrdersApiError('AUTH_EXPIRED', 'Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.');
+  }
   const detail = parseDetail(error?.details);
   const known = /^[A-Z][A-Z0-9_]+$/.test(raw) ? raw : (raw.match(/\b(VERSION_CONFLICT|DEPOSIT_BELOW_FLOOR|SETTLEMENT_BELOW_DUE|[A-Z]{2,}(?:_[A-Z]+)+)\b/)?.[1] ?? null);
   switch (known) {
@@ -182,6 +185,11 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     if (error) throw toApiError(error);
     return data.session;
   }
+  // Calls cb() when the session ends (sign-out elsewhere, refresh failure). Resolves to an unsubscribe fn.
+  async function onSignedOut(cb) {
+    const { data } = (await getClient()).auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') cb(); });
+    return () => data?.subscription?.unsubscribe?.();
+  }
   async function signOut() {
     const { error } = await (await getClient()).auth.signOut({ scope: 'local' });
     if (error) throw toApiError(error);
@@ -192,7 +200,10 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     const rows = (await rpc('my_workspaces', undefined)) ?? [];
     return rows.map((r) => ({ id: r.workspace_id, shopName: r.shop_name ?? null }));
   }
-  function setActiveWorkspace(id) { store().setItem(ACTIVE_WORKSPACE_KEY, id); }
+  function setActiveWorkspace(id) {
+    if (store().getItem(ACTIVE_WORKSPACE_KEY) !== id) knownOrderIds.clear();
+    store().setItem(ACTIVE_WORKSPACE_KEY, id);
+  }
   async function activeWorkspace() {
     const list = await listWorkspaces();
     if (list.length === 0) return null;
@@ -285,7 +296,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   }
   async function getSettings() {
     const w = await requireWorkspace();
-    const { data } = await query((await getClient()).from('shop_settings').select('*').eq('workspace_id', w.id).maybeSingle());
+    const { data } = await query((await getClient()).from('shop_settings').select('shop_name,shop_phone,bank_id,bank_number,bank_owner,deposit_policy,default_deposit_pct,telegram_chat_id').eq('workspace_id', w.id).maybeSingle());
     return data ?? {};
   }
   // fx_rates is readable by any signed-in user; overrides are per shop. Both as {CODE: vndPerUnit}.
@@ -387,7 +398,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     };
     const emitReport = (p) => {
       const rec = p.new ?? p.old ?? null;
-      belongs(rec?.order_id).then((ok) => { if (ok && !done) emit('payment_reports')(p); });
+      belongs(rec?.order_id).then((ok) => { if (ok && !done) emit('payment_reports')(p); }).catch(() => {});
     };
     const ch = c.channel(`orders-${w.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `workspace_id=eq.${w.id}` }, emit('orders'))
@@ -397,7 +408,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   }
 
   return {
-    signIn, session, signOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
+    signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
     listOrders, getOrder, todayCounts, subscribe, telegramTest,
     listOpenReports, getSettings, getFxData, latestActivity,
     saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
@@ -410,7 +421,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
 // Default browser instance (lazy: nothing touches window or the network until a method is called).
 const defaultApi = createOrdersApi();
 export const {
-  signIn, session, signOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
+  signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
   listOrders, getOrder, todayCounts, subscribe, telegramTest,
   listOpenReports, getSettings, getFxData, latestActivity,
   saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,

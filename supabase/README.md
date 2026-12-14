@@ -5,3 +5,7 @@ This directory holds the local configuration for your Supabase project, along wi
 Run `supabase --help` to see what the CLI can do, or read the [local development guide](https://supabase.com/docs/guides/local-development).
 
 [Supabase](https://supabase.com) is an open source Postgres development platform.
+
+## Known limit: studio-api is single-shop
+
+`functions/studio-api` accepts only the one workspace in env `STUDIO_WORKSPACE_ID` (and claims jobs for it). The owner orders page (`don-hang-staging/`) is multi-shop and stores the active shop in `localStorage['codi_active_workspace']`, which Studio staging now reads first. Generalise studio-api to check membership per request before a second shop is onboarded, otherwise a user on shop B gets 403 from Studio.

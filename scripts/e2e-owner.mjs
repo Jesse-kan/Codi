@@ -37,6 +37,7 @@ export class SettlementError extends OrdersApiError { constructor(d) { super('SE
 export const session = async () => (S().loggedIn === false ? null : { access_token: 't' });
 export const signIn = async (email) => { log('signIn', email); };
 export const signOut = async () => { log('signOut'); };
+export const onSignedOut = async () => () => {};
 export const listWorkspaces = async () => S().workspaces;
 export const setActiveWorkspace = (id) => { log('setActiveWorkspace', id); S().active = id; };
 export const activeWorkspace = async () => { const l = S().workspaces; if (l.length === 1) return l[0]; return l.find((w) => w.id === S().active) ?? null; };
@@ -91,7 +92,6 @@ async function open(stub, hash = '') {
   await page.addInitScript((s) => { window.__STUB = s; }, stub);
   await page.route('**/don-hang-staging/orders-api.mjs', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: STUB }));
   await page.route((u) => !['127.0.0.1', 'localhost'].includes(u.hostname), (r) => r.abort());
-  await page.dialogs?.length;
   page.on('dialog', (d) => { check('no alert()/confirm()/prompt()', false, d.message()); d.dismiss(); });
   await page.goto(`${base}/don-hang-staging/${hash}`);
   return { ctx, page, pageErrors };
@@ -183,14 +183,24 @@ try {
     await page.fill('#fx-q', 'nhan dan');
     await page.click('.fxitem[data-code="CNY"]');
     check('fx shows auto rate and override', /3\.600/.test(await page.textContent('#fx-auto')) && (await page.inputValue('#fx-val')) === '3650');
-    await page.fill('#fx-val', '');
+    await page.fill('#fx-val', '1,2,3');
+    await page.click('#fx-save');
+    check('malformed fx rate rejected in Vietnamese', /không hợp lệ/.test(await page.textContent('#fx-error')) && !(await calls(page)).some((c) => c[0] === 'setFxOverride'));
+    await page.fill('#fx-val', '25.400,5');
     await page.click('#fx-save');
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'setFxOverride'));
-    check('empty fx value removes override (null)', (await calls(page)).find((c) => c[0] === 'setFxOverride')[1].vndPerUnit === null);
+    check('fx "25.400,5" saved as 25400.5', (await calls(page)).find((c) => c[0] === 'setFxOverride')[1].vndPerUnit === 25400.5);
+    await page.fill('#fx-val', '');
+    await page.click('#fx-save');
+    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'setFxOverride').length === 2);
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'setFxOverride'));
+    check('empty fx value removes override (null)', (await calls(page)).filter((c) => c[0] === 'setFxOverride')[1][1].vndPerUnit === null);
     await page.fill('#s-tg', '-1001234567890');
     await page.click('#tg-test');
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'telegramTest'));
-    check('Gửi tin thử saves chat then calls telegramTest', (await calls(page)).map((c) => c[0]).join().includes('saveSettings,setFxOverride,saveSettings,telegramTest'));
+    check('Gửi tin thử saves chat then calls telegramTest', (await calls(page)).map((c) => c[0]).join().includes('setFxOverride,setFxOverride,saveSettings,telegramTest'));
+    const tgSave = (await calls(page)).filter((c) => c[0] === 'saveSettings').pop()[1];
+    check('Gửi tin thử saves only telegram_chat_id', JSON.stringify(Object.keys(tgSave.settings)) === '["telegram_chat_id"]');
     check('no page errors', pageErrors.length === 0, pageErrors.join('; '));
     await ctx.close();
   }

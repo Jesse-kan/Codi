@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   esc, statusLabel, stepLabel, actionLabel, formatVnd, formatWhen, activityLine,
-  orderCardHtml, reportCardHtml, shortfallMessage, STATUS_CHIPS, parseMoneyInput,
+  orderCardHtml, reportCardHtml, shortfallMessage, STATUS_CHIPS, parseMoneyInput, parseRateInput,
 } from '../don-hang-staging/view.mjs';
 
 test('statusLabel maps the four statuses, unknown passes through escaped-safe text', () => {
@@ -128,4 +128,16 @@ test('esc escapes the five HTML-significant characters', () => {
   assert.equal(esc(`<a href="x" t='y'>&</a>`), '&lt;a href=&quot;x&quot; t=&#39;y&#39;&gt;&amp;&lt;/a&gt;');
   assert.equal(esc(null), '');
   assert.equal(esc(5), '5');
+});
+
+test('parseRateInput: vi-VN rate parsing', () => {
+  assert.equal(parseRateInput('25.400'), 25400);
+  assert.equal(parseRateInput('25.400,5'), 25400.5);
+  assert.equal(parseRateInput('0,15'), 0.15);
+  assert.equal(parseRateInput('25400'), 25400);
+  for (const bad of ['abc', '', '1,2,3', '0', '0,0', '1.2', '-5', null]) assert.equal(parseRateInput(bad), null, String(bad));
+});
+
+test('parseMoneyInput rejects a decimal comma', () => {
+  assert.ok(Number.isNaN(parseMoneyInput('615.000,00')));
 });

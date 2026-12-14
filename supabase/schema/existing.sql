@@ -1,5 +1,5 @@
 -- Reconstructed read-only from staging eacmockbnbtamfsxrmmc via Management API (pg_catalog/information_schema).
--- Reference only; do not apply. Extensions in use: pgcrypto, uuid-ossp, supabase_vault, pg_stat_statements (no pg_net, no pg_cron).
+-- Reference reconstruction of the staging public schema; the local test harness (scripts/test-db.sh) loads it into a throwaway Postgres. Do not run it against staging. Extensions in use: pgcrypto, uuid-ossp, supabase_vault, pg_stat_statements (no pg_net, no pg_cron).
 
 create table public.studio_workspaces (
   id uuid not null default gen_random_uuid(),

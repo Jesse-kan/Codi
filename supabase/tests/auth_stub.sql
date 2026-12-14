@@ -9,9 +9,18 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
 end $$;
 
--- Real extensions available in Postgres 16 contrib
-create extension if not exists pgcrypto;
-create extension if not exists "uuid-ossp";
+-- Real extensions available in Postgres 16 contrib. Supabase installs them in the
+-- `extensions` schema, so mirror that: code must reference extensions.gen_random_bytes().
+create schema if not exists extensions;
+grant usage on schema extensions to anon, authenticated, service_role;
+create extension if not exists pgcrypto with schema extensions;
+create extension if not exists "uuid-ossp" with schema extensions;
+
+-- Mirror Supabase defaults: every new object in public is granted to the API roles, so a
+-- migration that forgets to REVOKE shows up in tests instead of only on a real project.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 
 -- auth
 create schema if not exists auth;

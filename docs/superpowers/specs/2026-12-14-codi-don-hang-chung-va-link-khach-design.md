@@ -120,9 +120,12 @@ Mẫu: https://claude.ai/artifact/Hcj3zKUDEydNYXECwtwUbq (mục "Bản chốt �
 
 ### 7.9 Thanh toán (đề xuất của Claude, người dùng kiểm lại khi đọc)
 
-- Mỗi đơn có **sổ thanh toán**: một đơn có thể có nhiều lần trả. Mỗi lần trả là một dòng gồm số tiền thực nhận, người xác nhận và thời điểm.
-- Mức cọc chủ shop chọn khi lên đơn chỉ là **mức chọn sẵn** trên link. Khách được đổi trong khoảng 50–100% cho đến khi có lần trả đầu tiên được xác nhận.
-- Đơn chuyển sang "Đã cọc" khi tổng tiền đã xác nhận **≥ 50%** tổng đơn. Nếu thấp hơn, đơn vẫn ở "Chờ cọc" và hiện "đã trả một phần".
+- **Sàn cọc 50% là bắt buộc, không có trạng thái "trả một phần" dưới 50%** (người dùng chốt).
+- Một đơn có **tối đa hai lần thanh toán**: (1) **cọc** từ 50% đến 100% tổng đơn, (2) **tất toán** phần còn lại cộng phí ship. Cọc 100% thì chỉ còn tất toán phí ship, nếu có.
+- Mỗi lần thanh toán ghi số tiền thực nhận, người xác nhận và thời điểm.
+- Mức cọc chủ shop chọn khi lên đơn chỉ là **mức chọn sẵn** trên link. Khách được đổi trong khoảng 50–100% cho đến khi khoản cọc được xác nhận.
+- Khi xác nhận cọc, app **không cho lưu số tiền dưới 50%** tổng đơn. Nếu khách chuyển thiếu, app hiện số còn thiếu để đạt 50% và nút copy tin nhắn nhờ khách chuyển thêm. Đơn vẫn ở "Chờ cọc". Khi khách chuyển bù, chủ shop xác nhận **tổng số đã nhận** thành một khoản cọc duy nhất.
+- Xác nhận cọc thành công thì đơn chuyển "Đã cọc".
 - Khi tổng tiền đã xác nhận **≥ số phải trả** (tổng đơn + phí ship) thì app gợi ý chuyển sang "Hoàn tất". Chủ shop bấm xác nhận.
 - Sau khi đã có lần trả được xác nhận, nút "Cập nhật tỷ giá" bị khóa, để số tiền khách đã thấy không bao giờ thay đổi.
 

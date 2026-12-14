@@ -883,9 +883,34 @@
     .empty-state { text-align: center; padding: 34px 16px; }
     .empty-state h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
     .empty-state p { font-size: 12px; color: var(--text-muted); margin-bottom: 14px; }
+
+    /* ---- Login gate: app stays hidden until a Supabase session exists ---- */
+    body.auth-locked > :not(#auth-gate):not(script) { display: none !important; }
+    #auth-gate { position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; padding: 16px; background: #f1f5f9; }
+    body.auth-locked #auth-gate { display: flex; }
+    #auth-gate .auth-card { width: min(100%, 380px); background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 10px 30px rgba(15,23,42,.15); }
+    #auth-gate h1 { font-size: 18px; font-weight: 800; margin-bottom: 4px; }
+    #auth-gate p { font-size: 13px; color: #64748b; margin-bottom: 14px; }
+    #auth-gate input { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 15px; margin-bottom: 10px; }
+    #auth-gate button { width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: #0f172a; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+    #auth-gate button:disabled { opacity: .6; cursor: wait; }
+    #auth-status { font-size: 13px; margin-top: 10px; min-height: 18px; }
+    #auth-signout { position: fixed; right: 10px; bottom: 10px; z-index: 50; width: auto; padding: 6px 10px; font-size: 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #475569; cursor: pointer; display: none; }
+    body.auth-in #auth-signout { display: block; }
   </style>
 </head>
-<body>
+<body class="auth-locked">
+  <!-- ==================== LOGIN GATE ==================== -->
+  <div id="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <form class="auth-card" id="auth-form">
+      <h1 id="auth-title">Đăng nhập Codi</h1>
+      <p>Nhập email đã được cấp quyền. Một lần đăng nhập dùng chung với Studio và Đơn hàng.</p>
+      <input id="auth-email" type="email" required autocomplete="email" placeholder="email@cuaban.com" />
+      <button id="auth-submit" type="submit">Gửi link đăng nhập</button>
+      <div id="auth-status" role="status"></div>
+    </form>
+  </div>
+  <button id="auth-signout" type="button">Đăng xuất</button>
   <!-- ==================== HEADER ==================== -->
   <header class="app-header">
     <div class="header-inner">
@@ -1442,6 +1467,43 @@
   <!-- ==================== TOAST ==================== -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script>
+    window.CODI_CLOUD = {
+      url: 'https://eacmockbnbtamfsxrmmc.supabase.co',
+      publishableKey: 'sb_publishable_y2LnyFkAR0jcFgXnP7Hzmg_QDI7X-Fw'
+    };
+  </script>
+  <script type="module">
+    // Login gate (same Supabase project/session as Studio). Fails closed: the app stays hidden
+    // unless a valid session is found.
+    const cfg = window.CODI_CLOUD;
+    const $ = (id) => document.getElementById(id);
+    const status = (text, ok) => { const el = $('auth-status'); el.textContent = text; el.style.color = ok ? '#15803d' : '#b91c1c'; };
+    const unlock = () => { document.body.classList.remove('auth-locked'); document.body.classList.add('auth-in'); };
+    const lock = () => { document.body.classList.add('auth-locked'); document.body.classList.remove('auth-in'); };
+    try {
+      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.95.3');
+      const client = createClient(cfg.url, cfg.publishableKey);
+      const { data } = await client.auth.getSession();
+      if (data.session) unlock();
+      client.auth.onAuthStateChange((event, session) => { session ? unlock() : lock(); });
+      $('auth-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('auth-submit'); btn.disabled = true; status('');
+        const u = new URL(location.href); u.search = ''; u.hash = '';
+        const { error } = await client.auth.signInWithOtp({
+          email: $('auth-email').value.trim(),
+          options: { emailRedirectTo: u.href, shouldCreateUser: false },
+        });
+        btn.disabled = false;
+        if (error) status('Không gửi được link. Kiểm tra lại email (cần email đã được cấp quyền).', false);
+        else status('Kiểm tra email để mở link đăng nhập.', true);
+      });
+      $('auth-signout').addEventListener('click', async () => { await client.auth.signOut({ scope: 'local' }); });
+    } catch (err) {
+      status('Không kết nối được máy chủ đăng nhập. Kiểm tra mạng rồi tải lại trang.', false);
+    }
+  </script>
   <script>
     (function () {
       'use strict';

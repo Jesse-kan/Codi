@@ -22,7 +22,7 @@ const items = [{ name: "Áo", variant: "M", qty: 1, unit_price: 98765.4321, subt
 const tracking = [{ leg: "cn", code: "SF123", carrier: "SF", note: "TRACK-NOTE" }];
 
 type Row = ReturnType<typeof baseOrder>;
-function fake(opts: { orders?: Row[]; settings?: Record<string, Record<string, unknown>>; payments?: Record<string, unknown>[]; tgOk?: boolean; raceOwnerConfirm?: boolean } = {}) {
+function fake(opts: { orders?: Row[]; settings?: Record<string, Record<string, unknown>>; payments?: Record<string, unknown>[]; tgOk?: boolean; raceOwnerConfirm?: boolean; items?: Record<string, unknown>[] } = {}) {
   const orders = opts.orders ?? [baseOrder()];
   const settings: Record<string, Record<string, unknown>> = opts.settings ?? { w1: settings1 };
   const payments = opts.payments ?? [];
@@ -39,7 +39,7 @@ function fake(opts: { orders?: Row[]; settings?: Record<string, Record<string, u
         return o ? { order: o, settings: settings[o.workspace_id as string] ?? null } : null;
       },
       loadChildren: async (id) => ({
-        items, tracking,
+        items: opts.items ?? items, tracking,
         payments: payments.filter((p) => p.order_id === id),
         openReports: reports.filter((r) => r.order_id === id).map((r) => ({ kind: r.kind })),
       }),
@@ -314,4 +314,19 @@ Deno.test("telegram only when the RPC reports inserted=true", async () => {
   f.deps.db.insertOpenReport = async () => false;
   await handleOrderLink({ action: "report_transfer", token: T1 }, f.deps);
   assertEquals(f.sent.length, 0);
+});
+
+Deno.test("view drops image paths outside the order's workspace and never signs them", async () => {
+  const signed: string[] = [];
+  const f = fake({ items: [
+    { ...items[0], image_path: "w1/own.jpg" },
+    { ...items[0], position: 1, image_path: "w2/foreign.jpg" },
+    { ...items[0], position: 2, image_path: "../w2/x.jpg" },
+  ] });
+  const orig = f.deps.db.signImageUrls;
+  f.deps.db.signImageUrls = async (p) => { signed.push(...p); return await orig(p); };
+  const r = await handleOrderLink({ action: "view", token: T1 }, f.deps);
+  const out = (r.body as { items: { imageUrl: string | null }[] }).items;
+  assertEquals(out.map((i) => i.imageUrl), ["https://signed.example/w1/own.jpg?t=1", null, null]);
+  assertEquals(signed, ["w1/own.jpg"]);
 });

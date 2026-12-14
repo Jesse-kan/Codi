@@ -124,9 +124,12 @@ export function formatVnd(n: number): string {
 
 async function buildView(deps: Deps, order: Row, settings: Row | null, extraOpen: Row[] = []) {
   const ch = await deps.db.loadChildren(order.id);
-  const paths = ch.items.map((i) => i.image_path).filter((p): p is string => typeof p === "string" && p !== "");
+  // Only this workspace's own storage paths are ever signed; foreign paths are dropped silently.
+  const own = `${order.workspace_id}/`;
+  const ok = (p: unknown): p is string => typeof p === "string" && p.startsWith(own);
+  const paths = ch.items.map((i) => i.image_path).filter(ok);
   const urls = paths.length ? await deps.db.signImageUrls(paths) : {};
-  const items = ch.items.map((i) => ({ ...i, signed_url: i.image_path ? urls[i.image_path] ?? null : null }));
+  const items = ch.items.map((i) => ({ ...i, signed_url: ok(i.image_path) ? urls[i.image_path] ?? null : null }));
   const open = [...ch.openReports, ...extraOpen];
   return { view: toCustomerView(order, items, ch.tracking, ch.payments, settings, open), ch };
 }

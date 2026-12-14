@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>Codi Đơn hàng (staging)</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Tailwind CDN as on Studio; the layout below does not depend on it (own CSS), so the page stays usable if it is blocked. -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    :root { --ink:#0f172a; --muted:#475569; --accent:#4f46e5; --accent-dark:#3730a3; --accent-soft:#eef2ff; --ground:#f6f7fb; --line:#e2e8f0; --danger:#b91c1c; --ok:#166534; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin:0; background:var(--ground); color:var(--ink); font-family:"Be Vietnam Pro", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size:15px; line-height:1.45; }
+    h1, h2, h3, p { margin:0; }
+    button, input, select, textarea { font:inherit; color:inherit; }
+    a { color:inherit; text-decoration:none; }
+    .hidden { display:none !important; }
+    .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+    .muted { color:var(--muted); }
+    .small { font-size:13px; }
+    .row { display:flex; align-items:center; gap:8px; min-width:0; }
+    .row.between { justify-content:space-between; }
+    .row.gap { gap:8px; margin-top:4px; }
+    .grow { flex:1 1 0; min-width:0; }
+    .name, .code, .money, .badge, .muted, h1, h2, h3, p, label, span { overflow-wrap:anywhere; min-width:0; }
+    .money { font-weight:700; white-space:nowrap; flex:0 0 auto; min-width:max-content; }
+    .row.between > .name, .row.between > .code { flex:1 1 0; }
+
+    .shell { max-width:480px; margin:0 auto; padding:0 16px 168px; }
+    .topbar { position:sticky; top:0; z-index:20; max-width:480px; margin:0 auto 16px; background:#fff; border-bottom:1px solid var(--line); padding:10px 16px; display:flex; align-items:center; gap:8px; }
+    .topbar h1 { font-size:17px; font-weight:800; flex:1 1 auto; min-width:0; }
+    .topbar .btn { flex:0 0 auto; }
+    h2.section { font-size:15px; font-weight:700; margin:20px 0 8px; }
+    .stack { display:flex; flex-direction:column; gap:10px; }
+
+    .btn { min-height:44px; padding:0 14px; border-radius:12px; border:1px solid transparent; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#fff; }
+    .btn:disabled, .btn[aria-busy="true"] { opacity:.55; cursor:not-allowed; }
+    .btn-primary { background:var(--accent); color:#fff; }
+    .btn-primary:hover:not(:disabled) { background:var(--accent-dark); }
+    .btn-ghost { border-color:var(--line); background:#fff; color:var(--ink); }
+    .btn-link { background:transparent; color:var(--muted); border-color:var(--line); font-size:13px; padding:0 10px; }
+    :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+
+    .card { display:flex; flex-direction:column; gap:6px; background:#fff; border:1px solid var(--line); border-radius:16px; padding:14px; min-width:0; }
+    a.card:hover { border-color:var(--accent); }
+    .tiles { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+    .tile { background:#fff; border:1px solid var(--line); border-radius:16px; padding:12px 10px; min-width:0; }
+    .tile b { display:block; font-size:26px; font-weight:800; color:var(--accent-dark); line-height:1.1; }
+    .tile span { display:block; font-size:12px; color:var(--muted); margin-top:4px; }
+    .tile.hot { background:var(--accent-soft); border-color:#c7d2fe; }
+
+    .badge { font-size:12px; font-weight:700; padding:2px 10px; border-radius:999px; white-space:nowrap; flex:0 0 auto; }
+    .badge-pending { background:#fef3c7; color:#92400e; }
+    .badge-deposited { background:var(--accent-soft); color:var(--accent-dark); }
+    .badge-completed { background:#dcfce7; color:var(--ok); }
+    .badge-cancelled { background:#e2e8f0; color:var(--muted); }
+    .step { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+    .dots { display:inline-flex; gap:3px; flex:0 0 auto; }
+    .dots i { width:14px; height:6px; border-radius:3px; background:var(--line); }
+    .dots i.on { background:var(--accent); }
+
+    .chips { display:flex; gap:8px; overflow-x:auto; padding:2px 0 6px; margin:0 -16px; padding-left:16px; padding-right:16px; scrollbar-width:none; }
+    .chips::-webkit-scrollbar { display:none; }
+    .chip { flex:0 0 auto; min-height:44px; padding:0 14px; border-radius:999px; border:1px solid var(--line); background:#fff; font-weight:600; cursor:pointer; }
+    .chip[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+
+    label.field { display:flex; flex-direction:column; gap:4px; font-size:13px; font-weight:600; color:var(--muted); }
+    .input { width:100%; min-height:44px; padding:8px 12px; border:1px solid #94a3b8; border-radius:12px; background:#fff; font-size:16px; color:var(--ink); }
+    textarea.input { min-height:84px; resize:vertical; }
+    .err { color:var(--danger); font-size:13px; font-weight:600; }
+    .ok { color:var(--ok); font-size:13px; font-weight:600; }
+    .empty { text-align:center; padding:28px 12px; color:var(--muted); }
+    .hero { max-width:480px; margin:0 auto; padding:56px 20px; text-align:center; display:flex; flex-direction:column; gap:14px; align-items:stretch; }
+    .hero h2 { font-size:20px; font-weight:800; }
+
+    .tabbar { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:480px; z-index:30; background:rgba(255,255,255,.98); border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:2px; padding:6px 6px calc(6px + env(safe-area-inset-bottom)); }
+    .tab { min-height:52px; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:11px; font-weight:700; color:var(--muted); }
+    .tab[aria-current="page"] { background:var(--accent-soft); color:var(--accent-dark); }
+    .ic { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:0 0 auto; }
+    .fab { position:fixed; right:max(16px, calc(50% - 224px)); bottom:calc(76px + env(safe-area-inset-bottom)); z-index:25; min-height:48px; padding:0 18px; border-radius:999px; background:var(--accent); color:#fff; font-weight:700; display:inline-flex; align-items:center; gap:6px; box-shadow:0 6px 18px rgba(79,70,229,.35); }
+    body[data-mode="login"] .tabbar, body[data-mode="picker"] .tabbar, body[data-mode="empty"] .tabbar, body[data-mode="boot"] .tabbar,
+    body:not([data-mode="app"]) .fab, body[data-nofab="1"] .fab { display:none; }
+
+    dialog { width:min(92vw, 28rem); border:0; border-radius:20px; padding:20px; box-shadow:0 20px 50px rgba(15,23,42,.3); color:var(--ink); }
+    dialog::backdrop { background:rgba(15,23,42,.55); }
+    dialog form { display:flex; flex-direction:column; gap:12px; }
+    dialog h2 { font-size:18px; font-weight:800; }
+    #toasts { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(132px + env(safe-area-inset-bottom)); width:min(92vw, 440px); z-index:60; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+    .toast { background:var(--ink); color:#fff; padding:12px 14px; border-radius:12px; font-size:14px; font-weight:600; pointer-events:auto; overflow-wrap:anywhere; }
+    .toast.error { background:#7f1d1d; }
+    .toast.ok { background:#14532d; color:#fff; }
+    .fxlist { display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto; }
+    .fxitem { text-align:left; min-height:44px; padding:6px 12px; border-radius:12px; border:1px solid var(--line); background:#fff; cursor:pointer; display:flex; justify-content:space-between; gap:8px; min-width:0; }
+    .fxitem[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); }
+
+    .back { align-self:flex-start; }
+    .banner { background:#fef2f2; border:1px solid #fecaca; color:#7f1d1d; border-radius:14px; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+    .banner.hidden { display:none; }
+    .sec-title { font-size:15px; font-weight:700; }
+    .item-card { border:1px solid var(--line); border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:10px; background:#fff; min-width:0; }
+    .grid2 { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+    .grid3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+    .grid3 { align-items:end; }
+    .grid3 .input { padding:8px 8px; }
+    .inline { display:flex; gap:8px; min-width:0; }
+    .inline .input { flex:1 1 0; min-width:0; }
+    .inline select.input { flex:0 0 96px; }
+    .input:disabled, select.input:disabled, textarea.input:disabled { background:#f1f5f9; color:var(--muted); cursor:not-allowed; }
+    .sumrow { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+    .sumrow strong { white-space:nowrap; }
+    .sumrow.hl { background:var(--accent-soft); border-radius:12px; padding:8px 10px; color:var(--accent-dark); }
+    .pills { display:flex; gap:8px; flex-wrap:wrap; }
+    .pill { min-height:44px; min-width:64px; padding:0 14px; border-radius:999px; border:1px solid var(--line); background:#fff; font-weight:700; cursor:pointer; }
+    .pill[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .pill:disabled { opacity:.55; cursor:not-allowed; }
+    .steps { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+    .stepbtn { min-height:52px; padding:6px 10px; border-radius:12px; border:1px solid var(--line); background:#fff; font-weight:600; font-size:13px; cursor:pointer; text-align:left; display:flex; align-items:center; gap:8px; }
+    .stepbtn b { flex:0 0 auto; width:24px; height:24px; border-radius:50%; background:var(--line); color:var(--ink); display:inline-flex; align-items:center; justify-content:center; font-size:12px; }
+    .stepbtn.done { background:#f8fafc; color:var(--accent-dark); }
+    .stepbtn[aria-current="step"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
+    .stepbtn[aria-current="step"] b, .stepbtn.done b { background:var(--accent); color:#fff; }
+    .stepbtn:disabled { opacity:.55; cursor:not-allowed; }
+    .reslist { margin:0; padding-left:20px; font-size:13px; max-height:240px; overflow:auto; display:flex; flex-direction:column; gap:4px; overflow-wrap:anywhere; }
+    .btn-danger { background:#fff; color:var(--danger); border-color:#fecaca; }
+    .hist { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+    .hist li { font-size:13px; color:var(--muted); border-left:3px solid var(--line); padding-left:10px; overflow-wrap:anywhere; }
+    .paylist { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+    textarea.fallback { min-height:72px; font-size:13px; }
+  </style>
+</head>
+<body data-mode="boot">
+  <header class="topbar" id="topbar">
+    <h1 id="shop-name">Codi Đơn hàng</h1>
+    <button type="button" class="btn btn-link hidden" id="btn-switch">Đổi shop</button>
+    <button type="button" class="btn btn-link hidden" id="btn-signout">Đăng xuất</button>
+  </header>
+
+  <main class="shell" id="screen" aria-live="polite" style="padding-top:0"><p class="empty">Đang tải...</p></main>
+
+  <a class="fab" id="fab" href="#/don/moi">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Lên đơn mới
+  </a>
+
+  <nav class="tabbar" id="tabbar" aria-label="Điều hướng chính">
+    <a class="tab" data-tab="hom-nay" href="#/hom-nay">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Hôm nay</span></a>
+    <a class="tab" data-tab="don-hang" href="#/don-hang">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Đơn hàng</span></a>
+    <a class="tab" data-tab="bai-dang" href="../studio-staging/">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg><span>Bài đăng</span></a>
+    <a class="tab" data-tab="cai-dat" href="#/cai-dat">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Cài đặt</span></a>
+  </nav>
+
+  <div id="toasts" role="status" aria-live="polite"></div>
+
+  <dialog id="dlg-login" aria-labelledby="login-title">
+    <form id="form-login">
+      <h2 id="login-title">Đăng nhập Codi</h2>
+      <label class="field" for="login-email">Email đã được cấp quyền
+        <input id="login-email" class="input" type="email" required autocomplete="email" />
+      </label>
+      <button class="btn btn-primary" id="login-submit">Gửi link đăng nhập</button>
+      <p id="login-status" role="status" class="small"></p>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm" aria-labelledby="confirm-title">
+    <form id="form-confirm">
+      <h2 id="confirm-title">Xác nhận đã nhận tiền</h2>
+      <p class="muted small" id="confirm-summary"></p>
+      <label class="field" for="confirm-amount">Số tiền thực nhận (đ)
+        <input id="confirm-amount" class="input" inputmode="numeric" autocomplete="off" required />
+      </label>
+      <p class="err" id="confirm-error" role="alert"></p>
+      <button type="button" class="btn btn-ghost hidden" id="confirm-copy">Copy tin nhắn nhờ khách chuyển thêm</button>
+      <div class="row">
+        <button type="button" class="btn btn-ghost grow" id="confirm-cancel">Đóng</button>
+        <button class="btn btn-primary grow" id="confirm-submit">Xác nhận</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-ship" aria-labelledby="ship-title">
+    <form id="form-ship" novalidate>
+      <h2 id="ship-title">Phí ship nội địa VN</h2>
+      <p class="muted small">Nhập phí ship giao hàng trong nước cho khách. Nhập 0 nếu không thu thêm. Bắt buộc phải nhập để chuyển sang bước "Về kho".</p>
+      <label class="field" for="ship-amount">Phí ship nội địa VN (đ)
+        <input id="ship-amount" class="input" inputmode="numeric" autocomplete="off" required />
+      </label>
+      <p class="err" id="ship-error" role="alert"></p>
+      <div class="row">
+        <button type="button" class="btn btn-ghost grow" id="ship-cancel">Đóng</button>
+        <button class="btn btn-primary grow" id="ship-submit">Lưu và chuyển bước</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-ask" aria-labelledby="ask-title">
+    <form id="form-ask">
+      <h2 id="ask-title"></h2>
+      <p class="muted" id="ask-text"></p>
+      <div class="row">
+        <button type="button" class="btn btn-ghost grow" id="ask-cancel">Không, quay lại</button>
+        <button class="btn btn-primary grow" id="ask-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    // Same public project and publishable key as Studio. No workspaceId: the shop comes from my_workspaces() after login.
+    window.CODI_CLOUD = {
+      url: 'https://eacmockbnbtamfsxrmmc.supabase.co',
+      publishableKey: 'sb_publishable_y2LnyFkAR0jcFgXnP7Hzmg_QDI7X-Fw'
+    };
+  </script>
+  <script type="module">
+    import * as api from './orders-api.mjs';
+    import {
+      esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, parseRateInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage,
+    } from './view.mjs';
+    import { BANK_BINS } from '../shared/money.mjs';
+    import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
+    import {
+      LEGACY_ORDERS_KEY, LEGACY_SETTINGS_KEY, legacyToImport, parseLegacyText, parseLegacyStorage, prepareImages, importSummary, serverWarningText, skippedReasonText,
+      imageFailureText, validateShopFill, importWithDuplicateRetry,
+    } from '../shared/legacy.mjs';
+    import {
+      LEGS, bumpOrderCode, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
+      buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText,
+    } from './editor.mjs';
+
+    const { ConflictError, FloorError, SettlementError } = api;
+    const $ = (id) => document.getElementById(id);
+    const screen = $('screen');
+    let importing = false, lastImportParts = null; // import state outlives re-renders of Cài đặt
+    const S = { ws: null, workspaces: [], unsub: null, nav: 0, status: null, q: '', reload: null, reports: [] };
+
+    // ------------------------------------------------------------ toasts and busy buttons
+    function toast(msg, kind = 'info', ms = 6000) {
+      const t = document.createElement('div');
+      t.className = `toast ${kind}`;
+      t.textContent = msg;
+      $('toasts').appendChild(t);
+      setTimeout(() => t.remove(), ms);
+    }
+    async function busy(btn, fn) {
+      if (btn.disabled) return;
+      btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+      try { return await fn(); } finally { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+    }
+    const errText = (e) => (e && e.message) || 'Có lỗi xảy ra, vui lòng thử lại.';
+    async function copyText(text, okMsg) {
+      try { await navigator.clipboard.writeText(text); toast(okMsg, 'ok'); return true; }
+      catch { toast('Không copy được. Hãy chọn và sao chép thủ công: ' + text, 'error', 15000); return false; }
+    }
+
+    // ------------------------------------------------------------ modes
+    function setMode(mode) { document.body.dataset.mode = mode; }
+    function setShopName(name) { $('shop-name').textContent = name || 'Codi Đơn hàng'; }
+    function showHero(title, text, extraHtml = '') {
+      screen.innerHTML = `<section class="hero"><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p>${extraHtml}</section>`;
+    }
+
+    // ------------------------------------------------------------ login
+    function showLogin() {
+      setMode('login'); setShopName('Codi Đơn hàng');
+      $('btn-signout').classList.add('hidden'); $('btn-switch').classList.add('hidden');
+      showHero('Cần đăng nhập', 'Đăng nhập bằng email đã được cấp quyền. Một lần đăng nhập dùng chung cho Studio và Đơn hàng.');
+      const d = $('dlg-login');
+      if (!d.open) d.showModal();
+    }
+    $('dlg-login').addEventListener('cancel', (e) => e.preventDefault());
+    $('form-login').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const status = $('login-status');
+      status.className = 'small'; status.textContent = '';
+      await busy($('login-submit'), async () => {
+        try {
+          await api.signIn($('login-email').value.trim());
+          status.className = 'ok small'; status.textContent = 'Kiểm tra email để mở link đăng nhập.';
+        } catch (err) { status.className = 'err small'; status.textContent = errText(err); }
+      });
+    });
+    $('btn-signout').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      try { await api.signOut(); } catch (err) { toast(errText(err), 'error'); return; }
+      clearActiveShop(); await teardown(); showLogin();
+    }));
+    $('btn-switch').addEventListener('click', () => { teardown(); showPicker(); });
+
+    function clearActiveShop() { try { localStorage.removeItem('codi_active_workspace'); } catch { /* blocked storage */ } }
+    async function teardown() {
+      S.ws = null; S.nav++; S.q = ''; S.status = null;
+      if (S.unsub) { try { S.unsub(); } catch { /* already closed */ } S.unsub = null; }
+    }
+
+    // ------------------------------------------------------------ workspace gate
+    async function afterLogin() {
+      $('dlg-login').open && $('dlg-login').close();
+      $('btn-signout').classList.remove('hidden');
+      S.workspaces = await api.listWorkspaces();
+      $('btn-switch').classList.toggle('hidden', S.workspaces.length < 2);
+      if (S.workspaces.length === 0) {
+        clearActiveShop();
+        setMode('empty'); setShopName('Codi Đơn hàng');
+        showHero('Tài khoản chưa thuộc shop nào', 'Nhờ chủ shop mời email này vào shop qua Codi Studio, rồi đăng nhập lại.');
+        return;
+      }
+      const ws = await api.activeWorkspace();
+      if (!ws) { showPicker(); return; }
+      await enter(ws);
+    }
+    function showPicker() {
+      setMode('picker'); setShopName('Chọn shop');
+      screen.innerHTML = `<section class="hero"><h2>Chọn shop để làm việc</h2><div class="stack" id="picker"></div></section>`;
+      const box = $('picker');
+      for (const w of S.workspaces) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn btn-ghost';
+        b.textContent = w.shopName || 'Shop chưa đặt tên';
+        b.addEventListener('click', () => busy(b, async () => { S.q = ''; S.status = null; api.setActiveWorkspace(w.id); await enter(w); }));
+        box.appendChild(b);
+      }
+    }
+    async function enter(ws) {
+      S.ws = ws; setMode('app'); setShopName(ws.shopName || 'Shop chưa đặt tên');
+      if (S.unsub) { try { S.unsub(); } catch { /* ignore */ } S.unsub = null; }
+      try {
+        S.unsub = await api.subscribe(() => {
+          clearTimeout(S.reload);
+          S.reload = setTimeout(() => { if (/^#\/(hom-nay|don-hang)/.test(location.hash) && !document.querySelector('dialog[open]')) route(); }, 400);
+        });
+      } catch { /* realtime is a nicety; manual reload still works */ }
+      if (!/^#\/(hom-nay|don-hang|cai-dat|don\/.+)$/.test(location.hash)) history.replaceState(null, '', '#/hom-nay');
+      route();
+    }
+
+    // ------------------------------------------------------------ router
+    function parseRoute() {
+      const h = location.hash;
+      if (h === '#/don-hang') return { name: 'don-hang' };
+      if (h === '#/cai-dat') return { name: 'cai-dat' };
+      if (h.startsWith('#/don/') && h.length > 6) { let id = h.slice(6); try { id = decodeURIComponent(id); } catch { /* keep raw */ } return { name: 'don', id }; }
+      return { name: 'hom-nay' };
+    }
+    async function route() {
+      if (!S.ws) return;
+      const r = parseRoute();
+      const tk = ++S.nav;
+      if (r.name !== 'don') E.dirty = false;
+      document.querySelectorAll('.tab').forEach((a) => {
+        if (a.dataset.tab === r.name || (r.name === 'don' && a.dataset.tab === 'don-hang')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      });
+      document.body.dataset.nofab = (r.name === 'hom-nay' || r.name === 'don-hang') ? '0' : '1';
+      try {
+        if (r.name === 'hom-nay') await renderHome(tk);
+        else if (r.name === 'don-hang') await renderOrders(tk);
+        else if (r.name === 'cai-dat') await renderSettings(tk);
+        else await renderEditor(r.id, tk);
+      } catch (e) {
+        if (tk !== S.nav) return;
+        screen.innerHTML = `<section class="hero"><h2>Không tải được dữ liệu</h2><p class="err"></p><button type="button" class="btn btn-primary" id="retry">Thử lại</button></section>`;
+        screen.querySelector('.err').textContent = errText(e);
+        $('retry').addEventListener('click', route);
+      }
+    }
+    window.addEventListener('hashchange', route);
+
+    // ------------------------------------------------------------ Order editor (#/don/moi, #/don/<id>)
+    const E = { order: null, form: null, fx: null, dirty: false, L: null };
+    const FIELD_ATTR = (v) => esc(v ?? '');
+    const fmtRateHint = (n) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 4 });
+
+    async function renderEditor(id, tk) {
+      screen.innerHTML = '<p class="empty">Đang tải...</p>';
+      const isNew = id === 'moi';
+      const [fx, cfg] = await Promise.all([api.getFxData(), api.getSettings()]);
+      let order = null, form;
+      if (isNew) {
+        const all = await api.listOrders();
+        form = newOrderForm({ code: nextOrderCode(all.map((o) => o.order_code)), defaultPct: cfg.default_deposit_pct ?? 50, policy: cfg.deposit_policy ?? '' });
+        const eff = effectiveRate(form.currency, fx.rates, fx.overrides);
+        form.rate = eff ? formatRateInput(eff.vndPerUnit) : '';
+      } else {
+        order = await api.getOrder(id);
+        if (!order) {
+          if (tk !== S.nav) return;
+          showHero('Không tìm thấy đơn', 'Đơn này không tồn tại hoặc không thuộc shop đang chọn.', '<a class="btn btn-ghost" href="#/don-hang">Về danh sách đơn</a>');
+          return;
+        }
+        form = orderToForm(order);
+      }
+      if (tk !== S.nav) return;
+      Object.assign(E, { order, form, fx, dirty: false });
+      E.L = lockState();
+      drawEditor();
+    }
+    function lockState() {
+      const a = E.order ? orderActions(E.order) : null;
+      return {
+        a,
+        readOnly: !!a?.readOnly,
+        moneyLocked: !!a?.moneyLocked,
+        rateLocked: !!E.order?.rate_locked || !!a?.moneyLocked,
+      };
+    }
+    const dis = (b) => (b ? ' disabled' : '');
+
+    function itemHtml(it, i) {
+      const { readOnly, moneyLocked } = E.L;
+      const m = dis(readOnly || moneyLocked), t = m;
+      const canRemove = !readOnly && !moneyLocked && E.form.items.length > 1;
+      return `<div class="item-card" role="group" aria-label="Món #${i + 1}">
+        <div class="row between"><strong>Món #${i + 1}</strong>${canRemove ? `<button type="button" class="btn btn-link" data-act="rm-item" data-it="${i}">Xóa món</button>` : ''}</div>
+        <label class="field">Tên sản phẩm / dịch vụ<input class="input" data-it="${i}" data-f="name" value="${FIELD_ATTR(it.name)}" autocomplete="off"${t} /></label>
+        <label class="field">Phân loại / ghi chú (màu, size...)<input class="input" data-it="${i}" data-f="variant" value="${FIELD_ATTR(it.variant)}" autocomplete="off"${t} /></label>
+        <div class="grid3">
+          <label class="field">Đơn giá<input class="input" type="number" inputmode="decimal" step="any" min="0" data-it="${i}" data-f="unitPrice" value="${FIELD_ATTR(it.unitPrice)}" placeholder="0"${m} /></label>
+          <label class="field">Số lượng<input class="input" type="number" inputmode="numeric" step="1" min="1" data-it="${i}" data-f="qty" value="${FIELD_ATTR(it.qty)}"${m} /></label>
+          <label class="field">Ship nội địa/web<input class="input" type="number" inputmode="decimal" step="any" min="0" data-it="${i}" data-f="shipFee" value="${FIELD_ATTR(it.shipFee)}"${m} /></label>
+        </div>
+        <div class="field"><span id="fee-l-${i}">Phí dịch vụ / lợi nhuận</span>
+          <div class="inline" role="group" aria-labelledby="fee-l-${i}">
+            <input class="input" type="number" inputmode="decimal" step="any" min="0" data-it="${i}" data-f="feeVal" value="${FIELD_ATTR(it.feeVal)}" aria-label="Giá trị phí dịch vụ"${m} />
+            <select class="input" data-it="${i}" data-f="feeType" aria-label="Loại phí"${m}>
+              <option value="vnd"${it.feeType === 'vnd' ? ' selected' : ''}>VNĐ</option><option value="pct"${it.feeType === 'pct' ? ' selected' : ''}>%</option></select>
+          </div>
+        </div>
+        <div class="sumrow"><span class="muted">Tạm tính món #${i + 1}</span><strong data-sub="${i}">0đ</strong></div>
+      </div>`;
+    }
+    function trackHtml(t, i) {
+      const d = dis(E.L.readOnly);
+      return `<div class="item-card" role="group" aria-label="Vận đơn #${i + 1}">
+        <div class="grid2">
+          <label class="field">Chặng<select class="input" data-tr="${i}" data-f="leg"${d}>${LEGS.map((l) => `<option value="${esc(l.leg)}"${t.leg === l.leg ? ' selected' : ''}>${esc(l.label)}</option>`).join('')}</select></label>
+          <label class="field">Hãng vận chuyển<input class="input" data-tr="${i}" data-f="carrier" value="${FIELD_ATTR(t.carrier)}" autocomplete="off"${d} /></label>
+        </div>
+        <label class="field">Mã vận đơn<input class="input" data-tr="${i}" data-f="code" value="${FIELD_ATTR(t.code)}" autocomplete="off"${d} /></label>
+        ${E.L.readOnly ? '' : `<button type="button" class="btn btn-link" data-act="rm-trk" data-tr="${i}">Xóa dòng này</button>`}
+      </div>`;
+    }
+    function currencyOptions(cur) {
+      const list = sortedCurrencies('');
+      if (cur && !list.some((c) => c.code === cur)) list.unshift({ code: cur, name: 'khác' });
+      return list.map((c) => `<option value="${esc(c.code)}"${c.code === cur ? ' selected' : ''}>${esc(c.code)} — ${esc(c.name)}</option>`).join('');
+    }
+
+    function drawEditor() {
+      const { order, form: f, L } = E;
+      const isNew = !order;
+      const a = L.a;
+      const d = dis(L.readOnly);
+      const money = dis(L.readOnly || L.moneyLocked);
+      const rateOff = dis(L.readOnly || L.rateLocked || f.currency === 'VND');
+      const pctBtns = [50, 70, 100].map((p) => `<button type="button" class="pill" data-act="pct" data-pct="${p}" aria-pressed="${String(f.depositPct) === String(p)}"${money}>${p}%</button>`).join('');
+      screen.innerHTML = `<div class="stack" id="editor">
+        <a class="btn btn-ghost back" href="#/don-hang">‹ Đơn hàng</a>
+        <div class="banner hidden" id="ed-conflict" role="alert" tabindex="-1">
+          <p id="ed-conflict-text"></p>
+          <button type="button" class="btn btn-primary" id="ed-reload">Tải lại bản mới</button>
+        </div>
+        ${isNew ? '<h2 class="section" style="margin:4px 0 0">Lên đơn mới</h2>' : `<section class="card" aria-label="Tình trạng đơn">
+          <div class="row between"><strong class="code" id="ed-code">${esc(order.order_code)}</strong><span class="badge badge-${esc(order.status)}">${esc(statusLabel(order.status))}</span></div>
+          <div class="step"><span class="dots" aria-hidden="true">${[0, 1, 2, 3, 4].map((n) => `<i class="${n <= order.tracking_step ? 'on' : ''}"></i>`).join('')}</span><span>${esc(stepLabel(order.tracking_step))}</span></div>
+          ${order.last_activity ? `<div class="muted small">${esc(historyLine(order.last_activity))}</div>` : ''}
+          ${L.readOnly ? '<p class="muted small">Đơn đã hoàn tất hoặc đã hủy nên chỉ xem được.</p>' : ''}
+        </section>`}
+        <form id="ed-form" class="stack" novalidate>
+          <section class="card" aria-label="Khách hàng">
+            <h2 class="sec-title">Khách hàng</h2>
+            <label class="field">Mã đơn<input class="input" data-f="orderCode" value="${FIELD_ATTR(f.orderCode)}" autocomplete="off"${d} /></label>
+            <label class="field">Tên khách hàng<input class="input" data-f="customerName" value="${FIELD_ATTR(f.customerName)}" placeholder="VD: Chị Lan" autocomplete="off"${d} /></label>
+            <label class="field">SĐT / Zalo (tùy chọn)<input class="input" inputmode="tel" data-f="customerPhone" value="${FIELD_ATTR(f.customerPhone)}" autocomplete="off"${d} /></label>
+            <label class="field">Dự kiến giao / hoàn thành<input class="input" data-f="eta" value="${FIELD_ATTR(f.eta)}" placeholder="VD: Dự kiến 7–10 ngày" autocomplete="off"${d} /></label>
+            <label class="field">Ghi chú nội bộ<input class="input" data-f="notes" value="${FIELD_ATTR(f.notes)}" autocomplete="off"${d} /></label>
+          </section>
+
+          <section class="card" aria-label="Tiền tệ và tỷ giá">
+            <h2 class="sec-title">Tiền tệ và tỷ giá</h2>
+            <label class="field" for="ed-currency">Đơn vị tiền tệ<select id="ed-currency" class="input" data-f="currency"${dis(L.readOnly || L.rateLocked)}>${currencyOptions(f.currency)}</select></label>
+            <label class="field" for="ed-rate"><span id="ed-rate-label"></span>
+              <input id="ed-rate" class="input" inputmode="decimal" data-f="rate" value="${FIELD_ATTR(f.currency === 'VND' ? '1' : f.rate)}" autocomplete="off" aria-describedby="ed-rate-hint"${rateOff} /></label>
+            <p class="small muted" id="ed-rate-hint"></p>
+          </section>
+
+          <section class="card" aria-label="Sản phẩm">
+            <div class="row between"><h2 class="sec-title">Sản phẩm / dịch vụ</h2>
+              ${L.readOnly || L.moneyLocked ? '' : '<button type="button" class="btn btn-ghost" data-act="add-item">+ Thêm món</button>'}</div>
+            ${L.moneyLocked && !L.readOnly ? '<p class="muted small">Đơn đã nhận tiền nên món hàng, giá, số lượng và mức cọc đã khóa. Vẫn sửa được thông tin khách, ghi chú và mã vận đơn.</p>' : ''}
+            <div class="stack" id="ed-items">${f.items.map(itemHtml).join('')}</div>
+            <label class="field">Chính sách cọc (hiện trên link khách)<textarea class="input" data-f="policy"${d}>${esc(f.policy)}</textarea></label>
+          </section>
+
+          <section class="card" aria-label="Mức cọc và tổng kết">
+            <h2 class="sec-title">Mức cọc (tối thiểu 50%)</h2>
+            <div class="pills" role="group" aria-label="Chọn nhanh mức cọc">${pctBtns}</div>
+            <label class="field">Hoặc nhập % cọc tùy chỉnh (50–100)<input class="input" type="number" inputmode="numeric" min="50" max="100" step="1" data-f="depositPct" value="${FIELD_ATTR(f.depositPct)}"${money} /></label>
+            <p class="err" id="ed-pct-warn" role="status"></p>
+            <div class="stack" aria-live="polite">
+              <div class="sumrow"><span>Tổng tiền hàng</span><strong id="sum-sale">0đ</strong></div>
+              <div class="sumrow hl"><span>Tiền cọc (<span id="sum-pct">50</span>%)</span><strong id="sum-dep">0đ</strong></div>
+              <div class="sumrow"><span>Còn lại sau cọc</span><strong id="sum-rem">0đ</strong></div>
+              ${!isNew && order.vn_ship != null ? `<div class="sumrow"><span>Phí ship nội địa VN</span><strong>${esc(formatVnd(order.vn_ship))}</strong></div>` : ''}
+              <div class="sumrow"><span>Lợi nhuận dự kiến</span><strong id="sum-profit">0đ</strong></div>
+            </div>
+          </section>
+
+          <section class="card" aria-label="Mã vận đơn">
+            <div class="row between"><h2 class="sec-title">Mã vận đơn</h2>
+              ${L.readOnly ? '' : '<button type="button" class="btn btn-ghost" data-act="add-trk">+ Thêm mã</button>'}</div>
+            <div class="stack" id="ed-trk"></div>
+          </section>
+
+          <p class="err" id="ed-error" role="alert" tabindex="-1"></p>
+          ${L.readOnly ? '' : `<button class="btn btn-primary" id="ed-save">${isNew ? 'Tạo đơn' : 'Lưu thay đổi'}</button>`}
+        </form>
+        ${isNew ? '' : '<div class="stack" id="ed-more"></div>'}
+      </div>`;
+      drawTracking();
+      updateDerived();
+      refreshRateHint();
+      wireEditor();
+      if (!isNew) drawMore();
+    }
+    function drawTracking() {
+      const box = $('ed-trk');
+      box.innerHTML = E.form.tracking.length ? E.form.tracking.map(trackHtml).join('') : '<p class="muted small">Chưa có mã vận đơn.</p>';
+    }
+    function updateDerived() {
+      const f = E.form;
+      const rate = formRate(f);
+      const t = computeTotals(f.items, rate > 0 ? rate : 0);
+      const pct = Number(f.depositPct);
+      const dep = depositSummary(t.salePrice, Number.isFinite(pct) ? pct : 50);
+      document.querySelectorAll('[data-sub]').forEach((el) => { el.textContent = formatVnd(t.items[Number(el.dataset.sub)]?.subtotalVnd ?? 0); });
+      $('sum-sale').textContent = formatVnd(t.salePrice);
+      $('sum-pct').textContent = String(Math.min(100, Math.max(50, Math.round(pct) || 50)));
+      $('sum-dep').textContent = formatVnd(dep.amount);
+      $('sum-rem').textContent = formatVnd(dep.remaining);
+      $('sum-profit').textContent = formatVnd(t.profit);
+      $('ed-pct-warn').textContent = !Number.isInteger(pct) || pct < 50 ? 'Mức cọc tối thiểu là 50%.' : (pct > 100 ? 'Mức cọc tối đa là 100%.' : '');
+      document.querySelectorAll('[data-act="pct"]').forEach((b) => b.setAttribute('aria-pressed', String(String(pct) === b.dataset.pct)));
+    }
+    function refreshRateHint() {
+      const f = E.form, code = f.currency;
+      $('ed-rate-label').textContent = code === 'VND' ? 'Tỷ giá (VND luôn bằng 1)' : `Tỷ giá (đ cho 1 ${code})`;
+      const hint = $('ed-rate-hint');
+      hint.className = 'small muted';
+      if (code === 'VND') { hint.textContent = ''; return; }
+      if (E.L.rateLocked) { hint.textContent = 'Tỷ giá đã khóa sau khi nhận tiền.'; return; }
+      const eff = effectiveRate(code, E.fx.rates, E.fx.overrides);
+      if (!eff) {
+        hint.className = 'small err';
+        hint.textContent = `Chưa có tỷ giá cho ${code}. Hãy nhập tỷ giá cho đơn này (hoặc đặt tỷ giá riêng trong Cài đặt).`;
+      } else {
+        hint.textContent = `Gợi ý: ${fmtRateHint(eff.vndPerUnit)}đ (${eff.source === 'override' ? 'tỷ giá riêng của shop' : 'tỷ giá tự động'}). Bạn có thể sửa cho đơn này.`;
+      }
+    }
+
+    function wireEditor() {
+      const root = $('editor');
+      root.addEventListener('input', (e) => {
+        const t = e.target, k = t.dataset.f;
+        if (!k) return;
+        if (t.dataset.it !== undefined) E.form.items[Number(t.dataset.it)][k] = t.value;
+        else if (t.dataset.tr !== undefined) E.form.tracking[Number(t.dataset.tr)][k] = t.value;
+        else E.form[k] = t.value;
+        E.dirty = true;
+        $('ed-error').textContent = '';
+        if (k === 'currency') {
+          if (t.value === 'VND') E.form.rate = '1';
+          else {
+            const eff = effectiveRate(t.value, E.fx.rates, E.fx.overrides);
+            E.form.rate = eff ? formatRateInput(eff.vndPerUnit) : '';
+          }
+          const r = $('ed-rate');
+          r.value = E.form.rate;
+          r.disabled = E.L.readOnly || E.L.rateLocked || t.value === 'VND';
+          refreshRateHint();
+        }
+        updateDerived();
+      });
+      root.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-act]');
+        if (!b || b.disabled) return;
+        const act = b.dataset.act;
+        if (act === 'add-item') { E.form.items.push(emptyItem()); E.dirty = true; $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
+        else if (act === 'rm-item') { E.form.items.splice(Number(b.dataset.it), 1); E.dirty = true; $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
+        else if (act === 'add-trk') { E.form.tracking.push({ leg: 'cn', code: '', carrier: '', note: null }); E.dirty = true; drawTracking(); const c = document.querySelectorAll('#ed-trk [data-f="code"]'); c[c.length - 1]?.focus(); }
+        else if (act === 'rm-trk') { E.form.tracking.splice(Number(b.dataset.tr), 1); E.dirty = true; drawTracking(); }
+        else if (act === 'pct') { E.form.depositPct = b.dataset.pct; E.dirty = true; $('ed-error').textContent = ''; root.querySelector('input[data-f="depositPct"]').value = b.dataset.pct; updateDerived(); }
+      });
+      $('ed-form').addEventListener('submit', (e) => { e.preventDefault(); const b = $('ed-save'); if (b) saveEditor(b); });
+      $('ed-reload').addEventListener('click', () => route());
+    }
+
+    function showConflict(ex) {
+      $('ed-conflict-text').textContent = `Đơn vừa được ${ex.by || 'người khác'} cập nhật. Tải lại bản mới để tiếp tục; các chỉnh sửa chưa lưu của bạn sẽ mất.`;
+      $('ed-conflict').classList.remove('hidden');
+      $('ed-conflict').focus();
+    }
+    async function saveEditor(btn) {
+      const err = $('ed-error'); err.textContent = '';
+      const msg = validateForm(E.form, { moneyLocked: E.L.moneyLocked, rateLocked: E.L.rateLocked });
+      if (msg) { err.textContent = msg; err.focus(); return; }
+      const payload = buildOrderPayload(E.form, { id: E.order?.id ?? null, rateLocked: E.L.rateLocked, moneyLocked: E.L.moneyLocked });
+      const send = () => api.saveOrder({ workspaceId: S.ws.id, order: { ...payload }, expectedVersion: E.order ? E.order.version : null });
+      await busy(btn, async () => {
+        try {
+          let res;
+          try { res = await send(); }
+          catch (ex) {
+            // another device took the code meanwhile: retry once with the next CD number
+            const next = !E.order && ex && ex.code === 'DUPLICATE_ORDER_CODE' ? bumpOrderCode(payload.order_code) : null;
+            if (!next) throw ex;
+            payload.order_code = next; E.form.orderCode = next;
+            const inp = document.querySelector('[data-f="orderCode"]'); if (inp) inp.value = next;
+            res = await send();
+            toast(`Mã đơn đã được dùng, đơn này lấy mã ${next}.`, 'ok');
+          }
+          E.dirty = false;
+          toast(E.order ? 'Đã lưu thay đổi.' : 'Đã tạo đơn.', 'ok');
+          if (!E.order && res?.id) history.replaceState(null, '', `#/don/${encodeURIComponent(res.id)}`);
+          await route();
+        } catch (ex) {
+          if (ex instanceof ConflictError) { showConflict(ex); toast(`Đơn vừa được ${ex.by || 'người khác'} cập nhật.`, 'error'); }
+          else { err.textContent = editorErrorText(ex); err.focus(); }
+        }
+      });
+    }
+
+    // ---- actions below the form (existing orders only)
+    function drawMore() {
+      const o = E.order, a = E.L.a, box = $('ed-more');
+      const reportOrder = { id: o.id, order_code: o.order_code, customer_name: o.customer_name, version: o.version };
+      S.reports = (o.open_reports ?? []).map((r) => ({ ...r, order: reportOrder }));
+      const kindLabel = (k) => (k === 'settlement' ? 'Tất toán' : 'Cọc');
+      const buttons = [];
+      if (a.canConfirmDeposit) buttons.push('<button type="button" class="btn btn-primary" data-do="deposit">Xác nhận đã nhận cọc</button>');
+      if (a.canConfirmSettlement) buttons.push(`<button type="button" class="btn btn-primary" data-do="settlement">Xác nhận thanh toán nốt (${esc(formatVnd(a.settlementDue))})</button>`);
+      if (a.canComplete) buttons.push('<button type="button" class="btn btn-primary" data-do="complete">Hoàn tất đơn</button>');
+      if (a.canCancel) buttons.push('<button type="button" class="btn btn-danger" data-do="cancel">Hủy đơn</button>');
+      const stepsOn = !a.readOnly;
+      box.innerHTML = `
+        ${S.reports.length ? `<h2 class="section">Khách báo đã chuyển khoản</h2><section class="stack" id="ed-reports">${S.reports.map(reportCardHtml).join('')}</section>` : ''}
+        <section class="card" aria-label="Thanh toán">
+          <h2 class="sec-title">Thanh toán</h2>
+          ${(o.payments ?? []).length ? `<ul class="paylist">${o.payments.map((p) => `<li>${esc(kindLabel(p.kind))} ${esc(formatVnd(p.amount))} <span class="muted small">${esc(formatWhen(p.confirmed_at))}</span></li>`).join('')}</ul>` : '<p class="muted small">Chưa nhận khoản nào.</p>'}
+          ${o.status === 'deposited' && o.vn_ship == null ? '<p class="muted small">Chuyển đơn sang bước "Về kho" và nhập phí ship nội địa VN để thu phần còn lại.</p>' : ''}
+          <div class="stack" id="ed-buttons">${buttons.join('')}</div>
+        </section>
+        <section class="card" aria-label="Tiến độ đơn hàng">
+          <h2 class="sec-title">Tiến độ đơn hàng</h2>
+          <div class="steps" role="group" aria-label="Bước theo dõi">
+            ${[1, 2, 3, 4].map((n) => `<button type="button" class="stepbtn${o.tracking_step > n ? ' done' : ''}" data-step="${n}"${o.tracking_step === n ? ' aria-current="step"' : ''}${dis(!stepsOn)}><b>${n}</b>${esc(stepLabel(n))}</button>`).join('')}
+          </div>
+          ${stepsOn ? '<p class="muted small">Bấm lại bước hiện tại để lùi một bước. Bước 4 cần nhập phí ship nội địa VN.</p>' : ''}
+        </section>
+        <section class="card" aria-label="Link cho khách">
+          <h2 class="sec-title">Link cho khách</h2>
+          <button type="button" class="btn btn-primary" data-do="share">Gửi link cho khách</button>
+          <button type="button" class="btn btn-ghost" data-do="rotate">Đổi link</button>
+          <textarea class="input fallback hidden" id="share-fallback" readonly aria-label="Tin nhắn gửi khách (chọn và sao chép)"></textarea>
+        </section>
+        <section class="card" aria-label="Lịch sử">
+          <h2 class="sec-title">Lịch sử</h2>
+          ${(o.activity ?? []).length ? `<ol class="hist">${o.activity.map((x) => `<li>${esc(historyLine(x))}</li>`).join('')}</ol>` : '<p class="muted small">Chưa có hoạt động.</p>'}
+        </section>`;
+      if ($('ed-reports')) $('ed-reports').addEventListener('click', (e) => { if (guardDirty()) return; onReportClick(e); });
+      box.addEventListener('click', onMoreClick);
+    }
+    // Leaving the editor with unsaved edits: ask in an in-page dialog (links), native prompt for tab close.
+    // The browser Back button is not intercepted (deferred).
+    document.addEventListener('click', (ev) => {
+      const a = ev.target.closest && ev.target.closest('a[href]');
+      if (!a || ev.defaultPrevented || a.target || !E.dirty || !/^#\/don\//.test(location.hash) || !document.getElementById('editor')) return;
+      const href = a.getAttribute('href');
+      if (href === location.hash) return;
+      ev.preventDefault();
+      askConfirm({ title: 'Bỏ thay đổi chưa lưu?', text: 'Bạn đã sửa đơn nhưng chưa bấm lưu. Rời trang này sẽ mất các chỉnh sửa đó.', ok: 'Rời trang' })
+        .then((yes) => { if (yes) { E.dirty = false; if (href.startsWith('#')) location.hash = href; else location.href = href; } });
+    }, true);
+    window.addEventListener('beforeunload', (ev) => { if (E.dirty) { ev.preventDefault(); ev.returnValue = ''; } });
+    function guardDirty() {
+      if (!E.dirty) return false;
+      toast('Bạn có thay đổi chưa lưu. Hãy bấm "Lưu thay đổi" trước khi thực hiện thao tác này.', 'error');
+      return true;
+    }
+    function reportFor(kind, amount, reported) {
+      const o = E.order;
+      return { kind, amount, reported, order: { id: o.id, order_code: o.order_code, customer_name: o.customer_name, version: o.version } };
+    }
+    // Run an RPC for the current order; a conflict reloads the latest version with the agreed toast.
+    async function act(btn, fn, okMsg) {
+      const others = [...document.querySelectorAll('#ed-more button')].filter((x) => !x.disabled && x !== btn);
+      others.forEach((x) => { x.disabled = true; });
+      try {
+        await busy(btn, async () => {
+          try { await fn(); toast(okMsg, 'ok'); await route(); }
+          catch (ex) {
+            if (ex instanceof ConflictError) { toast(`Đơn vừa được ${ex.by || 'người khác'} cập nhật — đã tải lại bản mới`, 'error'); await route(); }
+            else toast(editorErrorText(ex), 'error');
+          }
+        });
+      } finally { others.forEach((x) => { if (x.isConnected) x.disabled = false; }); }
+    }
+    function onMoreClick(e) {
+      const o = E.order;
+      const sb = e.target.closest('button[data-step]');
+      if (sb && !sb.disabled) {
+        if (guardDirty()) return;
+        const target = stepAfterTap(o.tracking_step, Number(sb.dataset.step));
+        if (target === 4) { openShip(); return; }
+        act(sb, () => api.setStep({ orderId: o.id, step: target, expectedVersion: o.version }), `Đã chuyển sang: ${target ? stepLabel(target) : 'Đã chốt'}.`);
+        return;
+      }
+      const b = e.target.closest('button[data-do]');
+      if (!b || b.disabled) return;
+      const what = b.dataset.do;
+      if (what === 'share') { shareLink(); return; }
+      if (guardDirty()) return;
+      const a = E.L.a;
+      if (what === 'deposit') {
+        const reported = (o.open_reports ?? []).find((r) => r.kind === 'deposit');
+        openConfirm(reportFor('deposit', reported ? Number(reported.amount) : depositSummary(Number(o.sale_price) || 0, o.deposit_pct).amount, !!reported));
+      } else if (what === 'settlement') {
+        const reported = (o.open_reports ?? []).find((r) => r.kind === 'settlement');
+        openConfirm(reportFor('settlement', reported ? Number(reported.amount) : a.settlementDue, !!reported));
+      } else if (what === 'complete') {
+        act(b, () => api.completeOrder({ orderId: o.id, expectedVersion: o.version }), 'Đã hoàn tất đơn.');
+      } else if (what === 'cancel') {
+        askConfirm({ title: `Hủy đơn ${o.order_code}?`, text: 'Đơn sẽ chuyển sang "Đã hủy" và không sửa được nữa. Thao tác này không hoàn tác được.', ok: 'Hủy đơn' })
+          .then((yes) => { if (yes) act(b, () => api.cancelOrder({ orderId: o.id, expectedVersion: o.version }), 'Đã hủy đơn.'); });
+      } else if (what === 'rotate') {
+        askConfirm({ title: 'Đổi link cho khách?', text: 'Link cũ sẽ ngừng hoạt động ngay, khách mở link cũ sẽ thấy "Link không còn hiệu lực". Bạn cần gửi lại link mới cho khách.', ok: 'Đổi link' })
+          .then((yes) => { if (yes) act(b, () => api.rotateCustomerLink({ orderId: o.id, expectedVersion: o.version }), 'Đã đổi link. Bấm "Gửi link cho khách" để copy link mới.'); });
+      }
+    }
+    async function shareLink() {
+      const o = E.order;
+      const msg = shareText({ customerName: o.customer_name, orderCode: o.order_code, url: api.customerLinkUrl(o.customer_token) });
+      if (!await copyTextQuiet(msg)) {
+        const t = $('share-fallback'); t.value = msg; t.classList.remove('hidden'); t.focus(); t.select();
+        toast('Không copy tự động được. Hãy sao chép tin nhắn trong ô bên dưới.', 'error', 10000);
+      } else toast('Đã copy tin nhắn kèm link cho khách.', 'ok');
+    }
+    async function copyTextQuiet(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
+
+    // ---- generic yes/no dialog (no confirm())
+    let askResolve = null;
+    function askConfirm({ title, text, ok }) {
+      $('ask-title').textContent = title; $('ask-text').textContent = text; $('ask-ok').textContent = ok;
+      return new Promise((resolve) => { askResolve = resolve; $('dlg-ask').showModal(); });
+    }
+    function settleAsk(v) { const r = askResolve; askResolve = null; if ($('dlg-ask').open) $('dlg-ask').close(); if (r) r(v); }
+    $('ask-cancel').addEventListener('click', () => settleAsk(false));
+    $('dlg-ask').addEventListener('close', () => settleAsk(false));
+    $('form-ask').addEventListener('submit', (e) => { e.preventDefault(); settleAsk(true); });
+
+    // ---- step 4 dialog: Phí ship nội địa VN (0 allowed, required)
+    function openShip() {
+      const o = E.order;
+      $('ship-amount').value = o.vn_ship != null ? String(o.vn_ship) : '';
+      $('ship-error').textContent = '';
+      $('dlg-ship').showModal();
+      $('ship-amount').select();
+    }
+    $('ship-cancel').addEventListener('click', () => $('dlg-ship').close());
+    $('form-ship').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const o = E.order; if (!o) return;
+      const err = $('ship-error'); err.textContent = '';
+      const ship = parseVnShip($('ship-amount').value);
+      if (ship === null) { err.textContent = 'Nhập phí ship nội địa VN bằng số (nhập 0 nếu không thu thêm).'; return; }
+      await busy($('ship-submit'), async () => {
+        try {
+          await api.setStep({ orderId: o.id, step: 4, vnShip: ship, expectedVersion: o.version });
+          $('dlg-ship').close();
+          toast('Đã chuyển sang bước "Về kho".', 'ok');
+          await route();
+        } catch (ex) {
+          if (ex instanceof ConflictError) { $('dlg-ship').close(); toast(`Đơn vừa được ${ex.by || 'người khác'} cập nhật — đã tải lại bản mới`, 'error'); await route(); }
+          else err.textContent = editorErrorText(ex, { shipLocked: true });
+        }
+      });
+    });
+
+
+    // ------------------------------------------------------------ Hôm nay
+    async function withActivity(orders) {
+      let acts = {};
+      try { acts = await api.latestActivity(orders.map((o) => o.id)); } catch { /* activity line is optional */ }
+      return orders.map((o) => ({ ...o, last_activity: acts[o.id] ?? o.last_activity ?? null }));
+    }
+    async function renderHome(tk) {
+      screen.innerHTML = '<p class="empty">Đang tải...</p>';
+      const [counts, reports, orders] = await Promise.all([api.todayCounts(), api.listOpenReports(), api.listOrders()]);
+      const recent = await withActivity(orders.slice(0, 8));
+      if (tk !== S.nav) return;
+      S.reports = reports;
+      const tile = (n, label, hot) => `<div class="tile${hot ? ' hot' : ''}"><b>${esc(n)}</b><span>${esc(label)}</span></div>`;
+      screen.innerHTML = `
+        <section aria-label="Việc cần làm" class="tiles">
+          ${tile(counts.reportsOpen, 'Chờ xác nhận tiền', counts.reportsOpen > 0)}
+          ${tile(counts.toOrder, 'Cần đặt hàng', false)}
+          ${tile(counts.postsPending, 'Bài chờ duyệt', false)}
+        </section>
+        <h2 class="section">Xác nhận tiền vào</h2>
+        <section class="stack" id="reports">${reports.length ? reports.map(reportCardHtml).join('') : '<p class="empty card">Không có khoản nào đang chờ xác nhận.</p>'}</section>
+        <h2 class="section">Đơn gần đây</h2>
+        <section class="stack">${recent.length ? recent.map((o) => orderCardHtml(o)).join('') : '<p class="empty card">Chưa có đơn nào.</p>'}</section>`;
+      $('reports').addEventListener('click', onReportClick);
+    }
+    function onReportClick(e) {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      const r = S.reports.find((x) => x.id === btn.dataset.report);
+      if (!r) return;
+      if (btn.dataset.act === 'not-seen') {
+        busy(btn, async () => {
+          try { await api.dismissReport({ reportId: r.id }); toast('Đã bỏ báo chuyển khoản.', 'ok'); await route(); }
+          catch (err) { toast(errText(err), 'error'); }
+        });
+      } else openConfirm(r);
+    }
+
+    // ---- confirm money dialog
+    let confirming = null;
+    function openConfirm(r) {
+      confirming = r;
+      const kind = r.kind === 'settlement' ? 'tất toán' : 'cọc';
+      $('confirm-title').textContent = `Xác nhận đã nhận tiền ${kind}`;
+      $('confirm-summary').textContent = `${r.order?.customer_name || 'Khách'} · ${r.order?.order_code || ''} · ` + (r.id || r.reported ? `khách báo ${formatVnd(r.amount)}` : `số tiền gợi ý ${formatVnd(r.amount)} (khách chưa báo chuyển khoản)`);
+      $('confirm-amount').value = String(Math.round(Number(r.amount) || 0));
+      $('confirm-error').textContent = '';
+      $('confirm-copy').classList.add('hidden');
+      $('dlg-confirm').showModal();
+      $('confirm-amount').select();
+    }
+    $('confirm-cancel').addEventListener('click', () => $('dlg-confirm').close());
+    $('confirm-copy').addEventListener('click', () => { if ($('confirm-copy').dataset.msg) copyText($('confirm-copy').dataset.msg, 'Đã copy tin nhắn.'); });
+    $('form-confirm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = confirming; if (!r) return;
+      const err = $('confirm-error'); err.textContent = '';
+      $('confirm-copy').classList.add('hidden');
+      const amount = parseMoneyInput($('confirm-amount').value);
+      if (!Number.isFinite(amount) || amount <= 0) { err.textContent = 'Nhập số tiền hợp lệ.'; return; }
+      await busy($('confirm-submit'), async () => {
+        const fn = r.kind === 'settlement' ? api.confirmSettlement : api.confirmDeposit;
+        try {
+          await fn({ orderId: r.order.id, amount, expectedVersion: r.order.version });
+          $('dlg-confirm').close();
+          toast(r.kind === 'settlement' ? 'Đã xác nhận tất toán.' : 'Đã xác nhận nhận cọc.', 'ok');
+          await route();
+        } catch (ex) {
+          const short = (ex instanceof FloorError || ex instanceof SettlementError) && Number.isFinite(Number(ex.shortBy)) ? Number(ex.shortBy) : null;
+          if (ex instanceof ConflictError) {
+            $('dlg-confirm').close();
+            toast(`Đơn vừa được ${ex.by || 'người khác'} cập nhật — đã tải lại bản mới`, 'error');
+            await route();
+          } else if (ex instanceof FloorError || ex instanceof SettlementError) {
+            err.textContent = ex instanceof FloorError
+              ? (short != null ? `Khách chuyển thiếu ${formatVnd(short)} để đủ cọc 50%` : 'Số tiền thấp hơn mức cọc tối thiểu 50%.')
+              : (short != null ? `Khách chuyển thiếu ${formatVnd(short)} để tất toán đủ` : 'Số tiền chưa đủ để tất toán.');
+            if (short != null) {
+              const c = $('confirm-copy');
+              c.dataset.msg = shortfallMessage({ kind: r.kind, shortBy: short, orderCode: r.order.order_code, customerName: r.order.customer_name });
+              c.classList.remove('hidden');
+            }
+          } else err.textContent = errText(ex);
+        }
+      });
+    });
+
+    // ------------------------------------------------------------ Đơn hàng
+    let searchTimer = null;
+    async function renderOrders(tk) {
+      screen.innerHTML = `
+        <div class="chips" role="group" aria-label="Lọc theo trạng thái">${STATUS_CHIPS.map((c) =>
+          `<button type="button" class="chip" data-status="${esc(c.status ?? '')}" aria-pressed="${(c.status ?? null) === S.status}">${esc(c.label)}</button>`).join('')}</div>
+        <label class="sr-only" for="order-q">Tìm theo mã đơn, tên hoặc số điện thoại</label>
+        <input id="order-q" class="input" type="search" placeholder="Tìm mã đơn, tên, số điện thoại" autocomplete="off" />
+        <h2 class="section" id="orders-count" role="status"></h2>
+        <section class="stack" id="orders-list"><p class="empty">Đang tải...</p></section>`;
+      $('order-q').value = S.q;
+      screen.querySelector('.chips').addEventListener('click', (e) => {
+        const b = e.target.closest('.chip'); if (!b) return;
+        S.status = b.dataset.status || null;
+        screen.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String((c.dataset.status || null) === S.status)));
+        loadOrderList();
+      });
+      $('order-q').addEventListener('input', (e) => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => { S.q = e.target.value.trim(); loadOrderList(); }, 300);
+      });
+      await loadOrderList(tk);
+    }
+    let listSeq = 0;
+    async function loadOrderList() {
+      const seq = ++listSeq, tk = S.nav;
+      const box = $('orders-list'); if (!box) return;
+      try {
+        const orders = await withActivity(await api.listOrders({ status: S.status ?? undefined, q: S.q || undefined }));
+        if (seq !== listSeq || tk !== S.nav || !$('orders-list')) return;
+        $('orders-count').textContent = `${orders.length} đơn`;
+        $('orders-list').innerHTML = orders.length ? orders.map((o) => orderCardHtml(o)).join('') : '<p class="empty card">Không có đơn nào khớp.</p>';
+      } catch (e) {
+        if (seq !== listSeq || !$('orders-list')) return;
+        $('orders-list').innerHTML = '<p class="err card" role="alert"></p>';
+        $('orders-list').firstChild.textContent = errText(e);
+      }
+    }
+
+    // ------------------------------------------------------------ Cài đặt
+    const PCTS = [50, 60, 70, 80, 90, 100];
+    async function renderSettings(tk) {
+      screen.innerHTML = '<p class="empty">Đang tải...</p>';
+      const [cfg, fx] = await Promise.all([api.getSettings(), api.getFxData()]);
+      if (tk !== S.nav) return;
+      const banks = Object.keys(BANK_BINS);
+      if (cfg.bank_id && !banks.includes(cfg.bank_id)) banks.unshift(cfg.bank_id);
+      screen.innerHTML = `
+        <form id="form-settings" class="stack" novalidate>
+          <h2 class="section" style="margin-top:0">Thông tin shop</h2>
+          <label class="field" for="s-name">Tên shop<input id="s-name" class="input" autocomplete="off" /></label>
+          <label class="field" for="s-phone">Số điện thoại shop<input id="s-phone" class="input" inputmode="tel" autocomplete="off" /></label>
+          <h2 class="section">Tài khoản nhận tiền</h2>
+          <label class="field" for="s-bank">Ngân hàng<select id="s-bank" class="input"><option value="">Chọn ngân hàng</option>${banks.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('')}</select></label>
+          <label class="field" for="s-acc">Số tài khoản<input id="s-acc" class="input" inputmode="numeric" autocomplete="off" /></label>
+          <label class="field" for="s-owner">Chủ tài khoản<input id="s-owner" class="input" autocomplete="off" /></label>
+          <h2 class="section">Chính sách cọc</h2>
+          <label class="field" for="s-policy">Nội dung hiện cho khách<textarea id="s-policy" class="input"></textarea></label>
+          <label class="field" for="s-pct">Mức cọc mặc định<select id="s-pct" class="input">${PCTS.map((p) => `<option value="${p}">${p}%</option>`).join('')}</select></label>
+          <h2 class="section">Thông báo Telegram</h2>
+          <label class="field" for="s-tg">Chat Telegram nhận thông báo<input id="s-tg" class="input" autocomplete="off" placeholder="Ví dụ: -1001234567890" /></label>
+          <div class="row"><button type="button" class="btn btn-ghost grow" id="tg-test">Gửi tin thử</button></div>
+          <p id="tg-msg" role="status" class="small"></p>
+          <p id="settings-error" class="err" role="alert"></p>
+          <button class="btn btn-primary" id="settings-save">Lưu cài đặt</button>
+        </form>
+
+        <h2 class="section">Tỷ giá riêng của shop</h2>
+        <section class="card" id="fx">
+          <label class="field" for="fx-q">Tìm loại tiền<input id="fx-q" class="input" type="search" autocomplete="off" placeholder="CNY, USD, Nhân dân tệ..." /></label>
+          <div class="fxlist" id="fx-list" role="group" aria-label="Danh sách tiền tệ"></div>
+          <div id="fx-edit" class="stack hidden">
+            <h3 id="fx-title"></h3>
+            <p class="muted small" id="fx-auto"></p>
+            <label class="field" for="fx-val">Tỷ giá riêng (đ cho 1 đơn vị) — để trống để dùng tỷ giá tự động<input id="fx-val" class="input" inputmode="decimal" autocomplete="off" /></label>
+            <p id="fx-error" class="err" role="alert"></p>
+            <button type="button" class="btn btn-primary" id="fx-save">Lưu tỷ giá</button>
+          </div>
+        </section>
+
+        <h2 class="section">Chuyển đơn từ app cũ</h2>
+        <section class="card" id="import">
+          <p>Đưa các đơn đã lưu trong app Codi cũ lên hệ thống dùng chung. Chạy lại nhiều lần cũng không bị nhân đôi đơn.</p>
+          <button type="button" class="btn btn-primary" id="imp-local">Chuyển đơn từ máy này</button>
+          <button type="button" class="btn btn-ghost" id="imp-file-btn">Nhập file sao lưu (.json)</button>
+          <input type="file" id="imp-file" class="hidden" accept=".json,application/json" aria-label="Chọn file sao lưu .json" />
+          <p class="muted small">"Từ máy này" chỉ đọc được đơn của app cũ nếu app cũ và trang này chạy trên cùng một địa chỉ web. Nếu không, hãy bấm "Xuất sao lưu (.json)" trong app cũ rồi chọn file đó ở đây.</p>
+          <div id="imp-result" role="status" aria-live="polite" class="stack"></div>
+        </section>
+
+        <h2 class="section">Thành viên</h2>
+        <section class="card"><p>Thành viên: mời qua Codi Studio.</p>
+          <p class="muted small">Hiện chưa có chức năng mời ngay trong trang này. Chủ shop thêm email thành viên bên Studio, người đó đăng nhập là thấy đơn của shop.</p>
+          <a class="btn btn-ghost" href="../studio-staging/">Mở Codi Studio</a></section>`;
+      const v = (id, val) => { $(id).value = val ?? ''; };
+      v('s-name', cfg.shop_name); v('s-phone', cfg.shop_phone); v('s-bank', cfg.bank_id); v('s-acc', cfg.bank_number);
+      v('s-owner', cfg.bank_owner); v('s-policy', cfg.deposit_policy); v('s-pct', cfg.default_deposit_pct ?? 50); v('s-tg', cfg.telegram_chat_id);
+      let savedTg = cfg.telegram_chat_id || '';
+      const nz = (id) => $(id).value.trim() || null;
+
+      function collect() {
+        const out = { shop_name: nz('s-name'), shop_phone: nz('s-phone'), bank_id: nz('s-bank'),
+          bank_number: nz('s-acc'), bank_owner: nz('s-owner'), deposit_policy: nz('s-policy'),
+          default_deposit_pct: Number($('s-pct').value), telegram_chat_id: nz('s-tg') };
+        if (!out.shop_name) return { error: 'Nhập tên shop.' };
+        if (out.shop_phone && !/^[0-9+\s.]{8,15}$/.test(out.shop_phone)) return { error: 'Số điện thoại chưa đúng (8–15 chữ số).' };
+        if (out.bank_number) {
+          out.bank_number = out.bank_number.replace(/\s+/g, '');
+          if (!/^\d{6,20}$/.test(out.bank_number)) return { error: 'Số tài khoản chỉ gồm 6–20 chữ số.' };
+          if (!out.bank_id) return { error: 'Chọn ngân hàng cho số tài khoản.' };
+        }
+        if (!Number.isInteger(out.default_deposit_pct) || out.default_deposit_pct < 50 || out.default_deposit_pct > 100) return { error: 'Mức cọc mặc định phải từ 50% đến 100%.' };
+        if (out.telegram_chat_id && !/^(-?\d{5,20}|@[A-Za-z0-9_]{4,})$/.test(out.telegram_chat_id)) return { error: 'Chat Telegram chưa đúng (dãy số, ví dụ -1001234567890, hoặc @tên_kênh).' };
+        return { settings: out };
+      }
+      async function save(settings) {
+        await api.saveSettings({ workspaceId: S.ws.id, settings });
+        if (settings.shop_name) { S.ws = { ...S.ws, shopName: settings.shop_name }; setShopName(settings.shop_name); }
+        savedTg = settings.telegram_chat_id || '';
+      }
+      $('form-settings').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = $('settings-error'); err.textContent = '';
+        const c = collect(); if (c.error) { err.textContent = c.error; return; }
+        await busy($('settings-save'), async () => {
+          try { await save(c.settings); toast('Đã lưu cài đặt.', 'ok'); } catch (ex) { err.textContent = errText(ex); toast(errText(ex), 'error'); }
+        });
+      });
+      $('tg-test').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+        const msg = $('tg-msg'); msg.className = 'small'; msg.textContent = '';
+        const chat = nz('s-tg');
+        if (!chat) { msg.className = 'err small'; msg.textContent = 'Nhập chat Telegram trước khi gửi tin thử.'; return; }
+        if (!/^(-?\d{5,20}|@[A-Za-z0-9_]{4,})$/.test(chat)) { msg.className = 'err small'; msg.textContent = 'Chat Telegram chưa đúng (dãy số, ví dụ -1001234567890, hoặc @tên_kênh).'; return; }
+        try {
+          if (chat !== savedTg) {
+            await api.saveSettings({ workspaceId: S.ws.id, settings: { telegram_chat_id: chat } });
+            savedTg = chat; toast('Đã lưu chat Telegram', 'ok');
+          }
+          await api.telegramTest(S.ws.id);
+          msg.className = 'ok small'; msg.textContent = 'Đã gửi tin thử, kiểm tra Telegram của bạn.';
+        } catch (ex) { msg.className = 'err small'; msg.textContent = errText(ex); }
+      }));
+
+      // ---- fx overrides
+      let picked = null;
+      const fmtRate = (n) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 4 });
+      function drawFxList() {
+        const list = sortedCurrencies($('fx-q').value).slice(0, 25);
+        $('fx-list').innerHTML = list.length ? list.map((c) =>
+          `<button type="button" class="fxitem" data-code="${esc(c.code)}" aria-pressed="${picked === c.code}"><strong>${esc(c.code)}${fx.overrides[c.code] ? ' •' : ''}</strong><span class="muted small">${esc(c.name)}</span></button>`).join('')
+          : '<p class="muted small">Không tìm thấy loại tiền nào.</p>';
+      }
+      function pick(code) {
+        picked = code;
+        const cur = sortedCurrencies(code).find((c) => c.code === code);
+        $('fx-edit').classList.remove('hidden');
+        $('fx-title').textContent = `${code} — ${cur ? cur.name : ''}`;
+        const eff = effectiveRate(code, fx.rates, fx.overrides);
+        $('fx-auto').textContent = fx.rates[code] ? `Tỷ giá tự động: ${fmtRate(fx.rates[code])}đ${fx.overrides[code] ? ` · đang dùng tỷ giá riêng ${fmtRate(fx.overrides[code])}đ` : ''}`
+          : (code === 'VND' ? 'VND luôn bằng 1.' : 'Chưa có tỷ giá tự động cho loại tiền này.');
+        void eff;
+        $('fx-val').value = fx.overrides[code] ? formatRateInput(fx.overrides[code]) : '';
+        $('fx-error').textContent = '';
+        $('fx-save').disabled = code === 'VND';
+        drawFxList();
+      }
+      drawFxList();
+      $('fx-q').addEventListener('input', drawFxList);
+      $('fx-list').addEventListener('click', (e) => { const b = e.target.closest('.fxitem'); if (b) pick(b.dataset.code); });
+      $('fx-save').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+        const err = $('fx-error'); err.textContent = '';
+        const raw = $('fx-val').value.trim();
+        let val = null;
+        if (raw !== '') { val = parseRateInput(raw); if (val === null) { err.textContent = 'Tỷ giá không hợp lệ. Ví dụ: 25.400 hoặc 0,15 (dấu chấm ngăn nghìn, dấu phẩy thập phân).'; return; } }
+        try {
+          await api.setFxOverride({ workspaceId: S.ws.id, code: picked, vndPerUnit: val });
+          if (val === null) delete fx.overrides[picked]; else fx.overrides[picked] = val;
+          toast(val === null ? `Đã bỏ tỷ giá riêng của ${picked}.` : `Đã lưu tỷ giá riêng của ${picked}.`, 'ok');
+          pick(picked);
+        } catch (ex) { err.textContent = errText(ex); toast(errText(ex), 'error'); }
+      }));
+      // ---- import from the old app (localStorage of this browser, or a backup .json)
+      // `importing` and the last result live at module level: leaving and returning to Cài đặt (or the re-render
+      // after filling shop info) must neither start a second run nor lose the result.
+      const impBtns = ['imp-local', 'imp-file-btn'];
+      const setImporting = (on) => { importing = on; for (const id of impBtns) { const b = $(id); if (!b) continue; b.disabled = on; if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); } };
+      function showImport(parts) {
+        lastImportParts = parts;
+        const box = $('imp-result'); if (!box) return; // user left the settings screen
+        box.textContent = '';
+        for (const part of parts) {
+          if (part.text !== undefined) { const p = document.createElement('p'); p.className = part.cls || ''; p.textContent = part.text; box.appendChild(p); }
+          if (part.list && part.list.length) {
+            if (part.title) { const h = document.createElement('p'); h.className = 'small'; h.style.fontWeight = '700'; h.textContent = part.title; box.appendChild(h); }
+            const ul = document.createElement('ul'); ul.className = 'reslist';
+            const max = 100;
+            for (const t of part.list.slice(0, max)) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+            if (part.list.length > max) { const li = document.createElement('li'); li.textContent = `… và ${part.list.length - max} mục khác.`; ul.appendChild(li); }
+            box.appendChild(ul);
+          }
+        }
+      }
+      if (lastImportParts) showImport(lastImportParts);
+      if (importing) setImporting(true);
+      async function runImport(parsed) {
+        if (importing) return;
+        if (parsed.error) { showImport([{ text: parsed.error, cls: 'err' }]); return; }
+        if (!parsed.orders.length) { showImport([{ text: 'File không có đơn nào để chuyển.', cls: 'muted' }]); return; }
+        setImporting(true);
+        const wsId = S.ws.id;
+        const sameShop = () => { if (!S.ws || S.ws.id !== wsId) throw new Error('Bạn đã đổi shop trong lúc chuyển đơn nên đã dừng. Hãy chạy lại ở đúng shop.'); };
+        let mapped, imgWarn = [], imgFailed = [];
+        try {
+          showImport([{ text: `Đang đọc ${parsed.orders.length} đơn...`, cls: 'muted' }]);
+          const fx = await api.getFxData(); sameShop();
+          mapped = legacyToImport(parsed.orders, parsed.settings, { autoRates: { ...fx.rates, ...fx.overrides } });
+          if (mapped.orders.some((o) => o.items.some((i) => i.image))) {
+            const prep = await prepareImages(mapped.orders, {
+              upload: (u) => api.uploadOrderImage({ workspaceId: wsId, ...u }),
+              onProgress: (n, t) => showImport([{ text: `Đang tải ảnh sản phẩm ${n}/${t}...`, cls: 'muted' }]),
+            });
+            mapped = { ...mapped, orders: prep.orders }; imgWarn = prep.warnings; imgFailed = prep.failed;
+          }
+          sameShop();
+          showImport([{ text: `Đang chuyển ${mapped.orders.length} đơn...`, cls: 'muted' }]);
+          let res = { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [], notes: [] }, failure = null;
+          if (mapped.orders.length) {
+            try { res = await importWithDuplicateRetry(mapped.orders, (orders) => api.importLegacyOrders({ workspaceId: wsId, orders })); }
+            catch (ex) { failure = ex; res = { notes: [], ...(ex.partial || { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] }) }; }
+          }
+          let shopNote = null, shopWarn = [], refill = false;
+          if (!failure && Object.keys(mapped.settings).length) {
+            try {
+              sameShop();
+              const cfg = await api.getSettings(); sameShop();
+              const cand = {};
+              for (const k of ['shop_name', 'shop_phone', 'deposit_policy']) if (!cfg[k] && mapped.settings[k]) cand[k] = mapped.settings[k];
+              if (!cfg.bank_number) for (const k of ['bank_id', 'bank_number', 'bank_owner']) if (mapped.settings[k]) cand[k] = mapped.settings[k];
+              const v = validateShopFill(cand, Object.keys(BANK_BINS));
+              shopWarn = v.warnings;
+              if (Object.keys(v.fill).length) {
+                await api.saveSettings({ workspaceId: wsId, settings: v.fill });
+                if (v.fill.shop_name && S.ws && S.ws.id === wsId) { S.ws = { ...S.ws, shopName: v.fill.shop_name }; setShopName(v.fill.shop_name); }
+                shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = true;
+              }
+            } catch { shopNote = 'Chưa bổ sung được thông tin shop từ app cũ, bạn có thể nhập tay ở phần trên.'; }
+          }
+          const reasons = (res.skipped_reasons || []).filter((r) => r.reason !== 'ALREADY_IMPORTED');
+          const parts = [{ text: importSummary(res, { failed: !!failure, total: mapped.orders.length, imageFailed: imgFailed.length }), cls: failure ? 'err' : 'ok' }];
+          // the api already appends "(đã nhập x/y đơn trước khi lỗi)"; the summary above says it once
+          if (failure) parts.push({ text: errText(failure).replace(/\s*\(đã nhập[^)]*\)\s*$/, ''), cls: 'err' });
+          if (shopNote) parts.push({ text: shopNote, cls: 'muted small' });
+          parts.push({ title: 'Đơn chưa chuyển được', list: [...reasons.map(skippedReasonText), ...imgFailed.map(imageFailureText)] });
+          parts.push({ title: 'Đã điều chỉnh khi chuyển', list: [...mapped.warnings, ...imgWarn, ...(res.notes || []), ...shopWarn, ...(res.warnings || []).map(serverWarningText)] });
+          showImport(parts);
+          if (refill && $('form-settings')) await renderSettings(S.nav); // form shows the imported values, so "Lưu cài đặt" cannot wipe them
+          toast(failure ? 'Chuyển đơn bị gián đoạn, xem chi tiết bên dưới.' : `Đã chuyển ${res.inserted} đơn.`, failure ? 'error' : 'ok');
+        } catch (ex) {
+          showImport([{ text: errText(ex), cls: 'err' }]);
+          toast(errText(ex), 'error');
+        } finally { setImporting(false); }
+      }
+      $('imp-local').addEventListener('click', () => {
+        let o = null, st = null;
+        try { o = localStorage.getItem(LEGACY_ORDERS_KEY); st = localStorage.getItem(LEGACY_SETTINGS_KEY); } catch { /* storage blocked */ }
+        runImport(parseLegacyStorage(o, st));
+      });
+      $('imp-file-btn').addEventListener('click', () => $('imp-file').click());
+      $('imp-file').addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        if (f.size > 20 * 1024 * 1024) { showImport([{ text: 'File quá lớn (trên 20 MB). Hãy chọn đúng file sao lưu (.json) của app cũ.', cls: 'err' }]); return; }
+        let text = '';
+        try { text = await f.text(); } catch { showImport([{ text: 'Không đọc được file này.', cls: 'err' }]); return; }
+        runImport(parseLegacyText(text));
+      });
+    }
+
+    // ------------------------------------------------------------ boot
+    (async () => {
+      try {
+        try { await api.onSignedOut(() => { clearActiveShop(); teardown(); showLogin(); }); } catch { /* optional */ }
+        if (!await api.session()) { showLogin(); return; }
+        await afterLogin();
+      } catch (e) {
+        setMode('empty');
+        showHero('Không kết nối được', errText(e));
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+{
+  "name": "Staging - Orders sync to Google Sheet (branch)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "n1",
+      "name": "Every 15 minutes (reuse the existing Schedule Trigger)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Staging orders sync: cursor lives in workflow static data. Re-read 120 s before the cursor:\n// rows become visible at commit, so a slower transaction can land with an older updated_at.\nconst s = $getWorkflowStaticData('global');\nconst cursor = s.ordersCursor || null;\nconst since = cursor ? new Date(Date.parse(cursor) - 120000).toISOString() : null;\nreturn [{ json: { workspace_id: 'f59a35e3-2280-4a29-91cd-1fbbf530f545', since } }];"
+      },
+      "id": "n2",
+      "name": "Prepare cursor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://eacmockbnbtamfsxrmmc.supabase.co/functions/v1/orders-sync",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workspace_id: $json.workspace_id, since: $json.since }) }}",
+        "options": {}
+      },
+      "id": "n3",
+      "name": "orders-sync",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Codi staging orders-sync key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per order row; remember the cursor only after the rows were produced.\nconst body = $input.first().json;\nif (!Array.isArray(body.rows)) throw new Error('orders-sync: unexpected response');\nconst s = $getWorkflowStaticData('global');\ns.ordersCursor = body.cursor;\ns.ordersHasMore = !!body.hasMore;\nreturn body.rows.map(r => ({ json: r }));"
+      },
+      "id": "n4",
+      "name": "Rows and save cursor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1yeJpvhEaJY5RAkr-Q4Ctn5dsj1noICeQqLjU4MXjr8M",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Orders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Mã đơn"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "n5",
+      "name": "Upsert row in Orders tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Use your existing Google Sheets credential"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 minutes (reuse the existing Schedule Trigger)": {
+      "main": [
+        [
+          {
+            "node": "Prepare cursor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare cursor": {
+      "main": [
+        [
+          {
+            "node": "orders-sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "orders-sync": {
+      "main": [
+        [
+          {
+            "node": "Rows and save cursor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows and save cursor": {
+      "main": [
+        [
+          {
+            "node": "Upsert row in Orders tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

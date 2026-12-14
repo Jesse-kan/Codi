@@ -23,7 +23,13 @@ export function nextOrderCode(codes) {
   return 'CD-' + String(max + 1).padStart(3, '0');
 }
 
-export const emptyItem = () => ({ name: '', variant: '', qty: '1', unitPrice: '', shipFee: '0', feeType: 'vnd', feeVal: '0' });
+/** "CD-004" -> "CD-005" (used to retry after DUPLICATE_ORDER_CODE); null when the code is not CD-<n>. */
+export function bumpOrderCode(code) {
+  const m = String(code ?? '').match(/CD-(\d+)/i);
+  return m ? 'CD-' + String(parseInt(m[1], 10) + 1).padStart(3, '0') : null;
+}
+
+export const emptyItem = () => ({ name: '', variant: '', qty: '1', unitPrice: '', shipFee: '0', feeType: 'vnd', feeVal: '0', imagePath: null });
 
 export function newOrderForm({ code = '', defaultPct = 50, policy = '', currency = 'CNY', rate = '' } = {}) {
   return {
@@ -39,9 +45,9 @@ export function orderToForm(o) {
     rate: o.exchange_rate > 0 ? formatRateInput(o.exchange_rate) : '', depositPct: String(o.deposit_pct ?? 50),
     items: (o.items ?? []).map((i) => ({
       name: str(i.name), variant: str(i.variant), qty: str(i.qty ?? 1), unitPrice: str(i.unit_price), shipFee: str(i.ship_fee ?? 0),
-      feeType: i.fee_type === 'pct' ? 'pct' : 'vnd', feeVal: str(i.fee_val ?? 0),
+      feeType: i.fee_type === 'pct' ? 'pct' : 'vnd', feeVal: str(i.fee_val ?? 0), imagePath: i.image_path ?? null,
     })),
-    tracking: (o.tracking ?? []).map((t) => ({ leg: t.leg, code: str(t.code), carrier: str(t.carrier) })),
+    tracking: (o.tracking ?? []).map((t) => ({ leg: t.leg, code: str(t.code), carrier: str(t.carrier), note: t.note ?? null })),
   };
 }
 
@@ -68,19 +74,21 @@ export function depositSummary(salePrice, pct) {
 }
 
 /** First problem as a Vietnamese sentence, or null when the form can be saved. */
-export function validateForm(f) {
+export function validateForm(f, { moneyLocked = false, rateLocked = false } = {}) {
   if (!str(f.orderCode).trim()) return 'Nhập mã đơn.';
-  const rate = formRate(f);
-  if (!(rate > 0)) return 'Nhập tỷ giá hợp lệ (ví dụ 3.650 hoặc 0,15).';
-  const pct = Number(f.depositPct);
-  if (!Number.isInteger(pct) || pct < 50) return 'Mức cọc tối thiểu là 50%.';
-  if (pct > 100) return 'Mức cọc tối đa là 100%.';
-  if (!f.items?.length) return 'Thêm ít nhất một món.';
-  for (const [i, it] of f.items.entries()) {
-    if (!(parseInt(it.qty, 10) >= 1)) return `Món #${i + 1}: số lượng phải từ 1 trở lên.`;
-    if ([it.unitPrice, it.shipFee, it.feeVal].some((v) => num(v) < 0)) return `Món #${i + 1}: số tiền không được âm.`;
+  if (!moneyLocked) {
+    const rate = formRate(f);
+    if (!rateLocked && !(rate > 0)) return 'Nhập tỷ giá hợp lệ (ví dụ 3.650 hoặc 0,15).';
+    const pct = Number(f.depositPct);
+    if (!Number.isInteger(pct) || pct < 50) return 'Mức cọc tối thiểu là 50%.';
+    if (pct > 100) return 'Mức cọc tối đa là 100%.';
+    if (!f.items?.length) return 'Thêm ít nhất một món.';
+    for (const [i, it] of f.items.entries()) {
+      if (!(parseInt(it.qty, 10) >= 1)) return `Món #${i + 1}: số lượng phải từ 1 trở lên.`;
+      if ([it.unitPrice, it.shipFee, it.feeVal].some((v) => num(v) < 0)) return `Món #${i + 1}: số tiền không được âm.`;
+    }
+    if (rate > 0 && computeTotals(f.items, rate).salePrice <= 0) return 'Nhập đơn giá lớn hơn 0.';
   }
-  if (computeTotals(f.items, rate).salePrice <= 0) return 'Nhập đơn giá lớn hơn 0.';
   for (const t of f.tracking ?? []) {
     if (!str(t.code).trim()) return 'Mỗi dòng vận đơn cần có mã vận đơn (hoặc xóa dòng đó).';
   }
@@ -101,7 +109,7 @@ export function buildOrderPayload(f, { id = null, rateLocked = false, moneyLocke
     order_code: str(f.orderCode).trim(), customer_name: nz(f.customerName), customer_phone: nz(f.customerPhone),
     eta: nz(f.eta), notes: nz(f.notes), policy: nz(f.policy),
     tracking: (f.tracking ?? []).filter((x) => str(x.code).trim())
-      .map((x) => ({ leg: x.leg, code: str(x.code).trim(), carrier: nz(x.carrier), note: null })),
+      .map((x) => ({ leg: x.leg, code: str(x.code).trim(), carrier: nz(x.carrier), note: x.note ?? null })),
   };
   if (id) p.id = id;
   if (!rateLocked) { p.currency = f.currency; p.exchange_rate = rate; }
@@ -111,7 +119,7 @@ export function buildOrderPayload(f, { id = null, rateLocked = false, moneyLocke
       name: str(it.name).trim() || `Sản phẩm #${i + 1}`, variant: nz(it.variant),
       qty: Math.max(1, parseInt(it.qty, 10) || 1), unit_price: Math.max(0, num(it.unitPrice)), ship_fee: Math.max(0, num(it.shipFee)),
       fee_type: it.feeType === 'pct' ? 'pct' : 'vnd', fee_val: Math.max(0, num(it.feeVal)),
-      subtotal_vnd: t.items[i].subtotalVnd, image_path: null,
+      subtotal_vnd: t.items[i].subtotalVnd, image_path: it.imagePath ?? null,
     }));
   }
   return p;
@@ -165,7 +173,8 @@ const EDITOR_ERRORS = {
   VN_SHIP_REQUIRED: 'Cần nhập phí ship nội địa VN (có thể là 0).',
   NOT_FULLY_PAID: 'Đơn chưa thanh toán đủ nên chưa thể hoàn tất.',
 };
-export function editorErrorText(e) {
+export function editorErrorText(e, { shipLocked = false } = {}) {
+  if (shipLocked && e && e.code === 'ORDER_LOCKED') return 'Phí ship đã khóa vì đơn đã tất toán, không đổi được nữa.';
   if (e && EDITOR_ERRORS[e.code]) return EDITOR_ERRORS[e.code];
   return (e && e.message) || 'Có lỗi xảy ra, vui lòng thử lại.';
 }

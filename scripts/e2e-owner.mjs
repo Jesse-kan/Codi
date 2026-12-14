@@ -59,12 +59,13 @@ export const telegramTest = async (id) => { log('telegramTest', id); };
 export const getOrder = async (id) => { log('getOrder', id); const d = S().details?.[id]; return d ? JSON.parse(JSON.stringify(d)) : null; };
 export const saveOrder = async (a) => { log('saveOrder', a);
   if (S().conflict) throw new ConflictError({ by: 'Linh' });
+  if (S().dup > 0) { S().dup--; throw new OrdersApiError('DUPLICATE_ORDER_CODE', 'Mã đơn đã tồn tại.'); }
   const id = a.order.id ?? 'onew';
   S().details ??= {};
   S().details[id] = { id, status: 'pending', version: (a.expectedVersion ?? 0) + 1, tracking_step: 0, vn_ship: null, rate_locked: false, payments: [], open_reports: [],
     activity: [{ actor_label: 'Mai', action: a.expectedVersion == null ? 'created' : 'edited', at: new Date().toISOString() }], customer_token: 'NEWTOK', ...S().details[id], ...a.order, items: a.order.items ?? S().details[id]?.items ?? [], version: (a.expectedVersion ?? 0) + 1 };
   return S().details[id]; };
-export const setStep = async (a) => { log('setStep', a); };
+export const setStep = async (a) => { log('setStep', a); if (S().actionConflict) throw new ConflictError({ by: 'Linh' }); if (S().shipLocked) throw new OrdersApiError('ORDER_LOCKED', 'locked'); };
 export const completeOrder = async (a) => { log('completeOrder', a); };
 export const cancelOrder = async (a) => { log('cancelOrder', a); };
 export const rotateCustomerLink = async (a) => { log('rotateCustomerLink', a); };
@@ -347,7 +348,7 @@ try {
     await page.waitForSelector('#ed-more');
     await page.click('.stepbtn[data-step="3"]');
     await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'setStep').length === 2);
-    check('other steps call setStep directly with vnShip null', (await calls(page)).filter((c) => c[0] === 'setStep')[1][1].step === 3 && (await calls(page)).filter((c) => c[0] === 'setStep')[1][1].vnShip === undefined);
+    check('other steps call setStep directly with vnShip null', (await calls(page)).filter((c) => c[0] === 'setStep')[1][1].step === 3 && (await calls(page)).filter((c) => c[0] === 'setStep')[1][1].vnShip == null);
     // deposit floor
     await page.waitForSelector('#ed-more');
     await page.getByRole('button', { name: 'Xác nhận đã nhận cọc' }).click();
@@ -391,17 +392,78 @@ try {
     await ctx.close();
   }
   {
+    // ConflictError on action paths, ship lock message, in-flight disabling, unsaved guard, DUPLICATE_ORDER_CODE retry
+    const { ctx, page } = await open(data(), '#/don/o1');
+    await page.waitForSelector('#ed-more');
+    check('step 0: no step button marked current', (await page.locator('.stepbtn[aria-current="step"]').count()) === 0);
+    await page.evaluate(() => { window.__STUB.actionConflict = true; });
+    await page.click('.stepbtn[data-step="3"]');
+    await page.waitForSelector('.toast:has-text("Đơn vừa được Linh cập nhật — đã tải lại bản mới")');
+    check('ConflictError on a step action: toast + reload (getOrder called again)', (await calls(page)).filter((c) => c[0] === 'getOrder').length >= 2);
+    await page.evaluate(() => { window.__STUB.actionConflict = false; window.__STUB.shipLocked = true; });
+    await page.waitForSelector('#ed-more');
+    await page.click('.stepbtn[data-step="4"]');
+    await page.fill('#ship-amount', '5000');
+    await page.click('#ship-submit');
+    await page.waitForFunction(() => /Phí ship đã khóa/.test(document.getElementById('ship-error').textContent));
+    check('ORDER_LOCKED while saving ship shows the ship-specific message', true);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.__STUB.shipLocked = false; });
+    // manual confirm without a customer report: neutral copy
+    await page.evaluate(() => { window.__STUB.details.o1.open_reports = []; });
+    await page.goto(`${base}/don-hang-staging/#/hom-nay`);
+    await page.goto(`${base}/don-hang-staging/#/don/o1`);
+    await page.waitForSelector('#ed-more');
+    await page.getByRole('button', { name: 'Xác nhận đã nhận cọc' }).click();
+    check('manual confirm without a report does not claim "khách báo"', !/khách báo/.test(await page.textContent('#confirm-summary')) && /gợi ý/.test(await page.textContent('#confirm-summary')), await page.textContent('#confirm-summary'));
+    await page.keyboard.press('Escape');
+    // unsaved-edit guard on the back link
+    await page.fill('[data-f="eta"]', 'sửa dở');
+    await page.click('a.back');
+    await page.waitForSelector('dialog#dlg-ask[open]');
+    check('back link with unsaved edits asks in a dialog and stays', /Bỏ thay đổi chưa lưu/.test(await page.textContent('#ask-title')) && page.url().endsWith('#/don/o1'));
+    await page.click('#ask-cancel');
+    check('"Không, quay lại" keeps the editor and the typed value', (await page.inputValue('[data-f="eta"]')) === 'sửa dở');
+    await page.click('.tab[data-tab="cai-dat"]');
+    await page.waitForSelector('dialog#dlg-ask[open]');
+    await page.click('#ask-ok');
+    await page.waitForSelector('#form-settings');
+    check('confirming leaves through the tab bar', page.url().endsWith('#/cai-dat'));
+    await ctx.close();
+  }
+  {
+    const s = data(); s.dup = 1;
+    const { ctx, page } = await open(s, '#/don/moi');
+    await page.waitForSelector('#ed-form');
+    await page.fill('[data-it="0"][data-f="unitPrice"]', '100');
+    await page.click('#ed-save');
+    await page.waitForSelector('#ed-more');
+    const sv = (await calls(page)).filter((c) => c[0] === 'saveOrder').map((c) => c[1].order.order_code);
+    check('DUPLICATE_ORDER_CODE on create retries once with the next code', JSON.stringify(sv) === '["CD-004","CD-005"]', sv.join());
+    await ctx.close();
+  }
+  {
+    const s = data(); s.dup = 2;
+    const { ctx, page } = await open(s, '#/don/moi');
+    await page.waitForSelector('#ed-form');
+    await page.fill('[data-it="0"][data-f="unitPrice"]', '100');
+    await page.click('#ed-save');
+    await page.waitForFunction(() => /Mã đơn này đã có/.test(document.getElementById('ed-error').textContent));
+    check('second duplicate shows "Mã đơn này đã có" and no more retries', (await calls(page)).filter((c) => c[0] === 'saveOrder').length === 2);
+    await ctx.close();
+  }
+  {
     // locked order after deposit, then settlement, then completed
     const { ctx, page } = await open(data(), '#/don/o2');
     await page.waitForSelector('#ed-form');
     check('locked rate/currency/prices after payment', (await page.isDisabled('#ed-currency')) && (await page.isDisabled('#ed-rate')) && (await page.isDisabled('[data-it="0"][data-f="unitPrice"]')) && (await page.isDisabled('[data-f="depositPct"]')) && (await page.locator('[data-act="add-item"]').count()) === 0);
-    check('names, customer and tracking still editable', !(await page.isDisabled('[data-it="0"][data-f="name"]')) && !(await page.isDisabled('[data-f="customerName"]')));
+    check('item name/variant also locked (they would be silently dropped); customer fields editable', (await page.isDisabled('[data-it="0"][data-f="name"]')) && (await page.isDisabled('[data-it="0"][data-f="variant"]')) && !(await page.isDisabled('[data-f="customerName"]')) && /thông tin khách, ghi chú và mã vận đơn/.test(await page.innerText('[aria-label="Sản phẩm"]')) && !/sửa được tên món/.test(await page.innerText('[aria-label="Sản phẩm"]')));
     check('no settlement button until vn_ship is known', (await page.getByRole('button', { name: /Xác nhận thanh toán nốt/ }).count()) === 0 && /nhập phí ship nội địa VN/.test(await page.innerText('[aria-label="Thanh toán"]')));
-    await page.fill('[data-it="0"][data-f="name"]', 'Giày da');
+    await page.fill('[data-f="notes"]', 'ghi chú mới');
     await page.click('#ed-save');
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'saveOrder'));
     const sv = (await calls(page)).find((c) => c[0] === 'saveOrder')[1].order;
-    check('locked save omits frozen fields (no ORDER_LOCKED/RATE_LOCKED on a name edit)', !['items', 'sale_price', 'profit', 'deposit_pct', 'currency', 'exchange_rate'].some((k) => k in sv) && sv.customer_name === 'Hương Trà', Object.keys(sv).join());
+    check('locked save omits frozen fields (no ORDER_LOCKED/RATE_LOCKED on a name edit)', !['items', 'sale_price', 'profit', 'deposit_pct', 'currency', 'exchange_rate'].some((k) => k in sv) && sv.customer_name === 'Hương Trà' && sv.notes === 'ghi chú mới', Object.keys(sv).join());
     await page.screenshot({ path: path.join(SHOTS, 'editor-o2.png'), fullPage: true });
     await ctx.close();
   }
@@ -409,6 +471,7 @@ try {
     const { ctx, page } = await open(data(), '#/don/o4');
     await page.waitForSelector('#ed-form');
     const btn = page.getByRole('button', { name: /Xác nhận thanh toán nốt/ });
+    check('step 4 button has aria-current="step", others do not', (await page.locator('.stepbtn[aria-current="step"]').count()) === 1 && (await page.getAttribute('.stepbtn[data-step="4"]', 'aria-current')) === 'step' && (await page.locator('.stepbtn[aria-pressed]').count()) === 0);
     check('settlement button shows the amount due (2.500.000 + 30.000 - 1.250.000)', (await btn.textContent()).includes('1.280.000đ'));
     await btn.click();
     await page.waitForSelector('dialog#dlg-confirm[open]');

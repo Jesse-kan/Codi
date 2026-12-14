@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nextOrderCode, emptyItem, newOrderForm, orderToForm, computeTotals, validateForm, buildOrderPayload,
-  depositSummary, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText, legLabel,
+  depositSummary, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText, legLabel, bumpOrderCode,
 } from '../don-hang-staging/editor.mjs';
 
 const item = (o = {}) => ({ ...emptyItem(), name: 'Áo', unitPrice: '100', qty: '2', shipFee: '10', feeType: 'vnd', feeVal: '5000', ...o });
@@ -97,8 +97,8 @@ test('orderToForm round-trips an RPC order json (rate vi-VN, nulls -> empty stri
   assert.equal(f.customerName, '');
   assert.equal(f.rate, '165,5');
   assert.equal(f.depositPct, '60');
-  assert.deepEqual(f.items[0], { name: 'A', variant: '', qty: '2', unitPrice: '100.5', shipFee: '0', feeType: 'pct', feeVal: '10' });
-  assert.deepEqual(f.tracking[0], { leg: 'intl', code: 'X', carrier: '' });
+  assert.deepEqual(f.items[0], { name: 'A', variant: '', qty: '2', unitPrice: '100.5', shipFee: '0', feeType: 'pct', feeVal: '10', imagePath: null });
+  assert.deepEqual(f.tracking[0], { leg: 'intl', code: 'X', carrier: '', note: null });
 });
 
 test('orderActions by status and payments', () => {
@@ -157,4 +157,40 @@ test('legLabel', () => {
   assert.equal(legLabel('cn'), 'Trung Quốc');
   assert.equal(legLabel('intl'), 'Quốc tế');
   assert.equal(legLabel('vn'), 'Nội địa VN');
+});
+
+test('image_path and tracking note survive orderToForm -> buildOrderPayload unchanged (no data wiped)', () => {
+  const f = orderToForm({
+    order_code: 'CD-1', currency: 'VND', exchange_rate: 1, deposit_pct: 50,
+    items: [{ name: 'A', qty: 1, unit_price: 1000, ship_fee: 0, fee_type: 'vnd', fee_val: 0, image_path: 'ws/o/a.jpg' }],
+    tracking: [{ leg: 'cn', code: 'SF1', carrier: 'SF', note: 'gọi trước' }],
+  });
+  const p = buildOrderPayload(f);
+  assert.equal(p.items[0].image_path, 'ws/o/a.jpg');
+  assert.equal(p.tracking[0].note, 'gọi trước');
+  assert.equal(buildOrderPayload({ ...f, items: [emptyItem(), { ...emptyItem(), unitPrice: '5' }] }).items[0].image_path, null);
+});
+
+test('validateForm skips item/money/rate/pct checks when money is locked (legacy orders can still save customer info)', () => {
+  const legacy = form({ items: [], rate: '', depositPct: '', currency: 'XYZ' });
+  assert.ok(validateForm(legacy));
+  assert.equal(validateForm(legacy, { moneyLocked: true }), null);
+  assert.match(validateForm({ ...legacy, orderCode: '' }, { moneyLocked: true }), /mã đơn/i);
+  assert.match(validateForm({ ...legacy, tracking: [{ leg: 'cn', code: '', carrier: '' }] }, { moneyLocked: true }), /mã vận đơn/i);
+});
+
+test('validateForm with rateLocked skips only the rate check', () => {
+  assert.equal(validateForm(form({ rate: '' }), { rateLocked: true }), null);
+  assert.match(validateForm(form({ rate: '', depositPct: '10' }), { rateLocked: true }), /50%/);
+});
+
+test('bumpOrderCode: +1 of the conflicting CD number, null for other formats', () => {
+  assert.equal(bumpOrderCode('CD-004'), 'CD-005');
+  assert.equal(bumpOrderCode('cd-1099'), 'CD-1100');
+  assert.equal(bumpOrderCode('ABC'), null);
+});
+
+test('editorErrorText: ORDER_LOCKED while changing vn_ship after settlement has its own message', () => {
+  assert.match(editorErrorText({ code: 'ORDER_LOCKED' }, { shipLocked: true }), /Phí ship đã khóa vì đơn đã tất toán/);
+  assert.match(editorErrorText({ code: 'ORDER_LOCKED' }), /đã nhận tiền/);
 });

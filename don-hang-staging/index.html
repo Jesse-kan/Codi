@@ -122,8 +122,9 @@
     .steps { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
     .stepbtn { min-height:52px; padding:6px 10px; border-radius:12px; border:1px solid var(--line); background:#fff; font-weight:600; font-size:13px; cursor:pointer; text-align:left; display:flex; align-items:center; gap:8px; }
     .stepbtn b { flex:0 0 auto; width:24px; height:24px; border-radius:50%; background:var(--line); color:var(--ink); display:inline-flex; align-items:center; justify-content:center; font-size:12px; }
-    .stepbtn[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
-    .stepbtn[aria-pressed="true"] b { background:var(--accent); color:#fff; }
+    .stepbtn.done { background:#f8fafc; color:var(--accent-dark); }
+    .stepbtn[aria-current="step"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
+    .stepbtn[aria-current="step"] b, .stepbtn.done b { background:var(--accent); color:#fff; }
     .stepbtn:disabled { opacity:.55; cursor:not-allowed; }
     .btn-danger { background:#fff; color:var(--danger); border-color:#fecaca; }
     .hist { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
@@ -226,7 +227,7 @@
     import { BANK_BINS } from '../shared/money.mjs';
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
     import {
-      LEGS, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
+      LEGS, bumpOrderCode, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
       buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText,
     } from './editor.mjs';
 
@@ -346,6 +347,7 @@
       if (!S.ws) return;
       const r = parseRoute();
       const tk = ++S.nav;
+      if (r.name !== 'don') E.dirty = false;
       document.querySelectorAll('.tab').forEach((a) => {
         if (a.dataset.tab === r.name || (r.name === 'don' && a.dataset.tab === 'don-hang')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       });
@@ -406,7 +408,7 @@
 
     function itemHtml(it, i) {
       const { readOnly, moneyLocked } = E.L;
-      const m = dis(readOnly || moneyLocked), t = dis(readOnly);
+      const m = dis(readOnly || moneyLocked), t = m;
       const canRemove = !readOnly && !moneyLocked && E.form.items.length > 1;
       return `<div class="item-card" role="group" aria-label="Món #${i + 1}">
         <div class="row between"><strong>Món #${i + 1}</strong>${canRemove ? `<button type="button" class="btn btn-link" data-act="rm-item" data-it="${i}">Xóa món</button>` : ''}</div>
@@ -485,7 +487,7 @@
           <section class="card" aria-label="Sản phẩm">
             <div class="row between"><h2 class="sec-title">Sản phẩm / dịch vụ</h2>
               ${L.readOnly || L.moneyLocked ? '' : '<button type="button" class="btn btn-ghost" data-act="add-item">+ Thêm món</button>'}</div>
-            ${L.moneyLocked && !L.readOnly ? '<p class="muted small">Đơn đã nhận tiền nên giá, số lượng và mức cọc đã khóa. Vẫn sửa được tên món, thông tin khách và vận đơn.</p>' : ''}
+            ${L.moneyLocked && !L.readOnly ? '<p class="muted small">Đơn đã nhận tiền nên món hàng, giá, số lượng và mức cọc đã khóa. Vẫn sửa được thông tin khách, ghi chú và mã vận đơn.</p>' : ''}
             <div class="stack" id="ed-items">${f.items.map(itemHtml).join('')}</div>
             <label class="field">Chính sách cọc (hiện trên link khách)<textarea class="input" data-f="policy"${d}>${esc(f.policy)}</textarea></label>
           </section>
@@ -585,7 +587,7 @@
         const act = b.dataset.act;
         if (act === 'add-item') { E.form.items.push(emptyItem()); E.dirty = true; $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
         else if (act === 'rm-item') { E.form.items.splice(Number(b.dataset.it), 1); E.dirty = true; $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
-        else if (act === 'add-trk') { E.form.tracking.push({ leg: 'cn', code: '', carrier: '' }); E.dirty = true; drawTracking(); const c = document.querySelectorAll('#ed-trk [data-f="code"]'); c[c.length - 1]?.focus(); }
+        else if (act === 'add-trk') { E.form.tracking.push({ leg: 'cn', code: '', carrier: '', note: null }); E.dirty = true; drawTracking(); const c = document.querySelectorAll('#ed-trk [data-f="code"]'); c[c.length - 1]?.focus(); }
         else if (act === 'rm-trk') { E.form.tracking.splice(Number(b.dataset.tr), 1); E.dirty = true; drawTracking(); }
         else if (act === 'pct') { E.form.depositPct = b.dataset.pct; E.dirty = true; $('ed-error').textContent = ''; root.querySelector('input[data-f="depositPct"]').value = b.dataset.pct; updateDerived(); }
       });
@@ -600,12 +602,23 @@
     }
     async function saveEditor(btn) {
       const err = $('ed-error'); err.textContent = '';
-      const msg = validateForm(E.form);
+      const msg = validateForm(E.form, { moneyLocked: E.L.moneyLocked, rateLocked: E.L.rateLocked });
       if (msg) { err.textContent = msg; err.focus(); return; }
-      const payload = buildOrderPayload(E.form, { id: E.order?.id ?? null, rateLocked: !!E.order?.rate_locked, moneyLocked: E.L.moneyLocked });
+      const payload = buildOrderPayload(E.form, { id: E.order?.id ?? null, rateLocked: E.L.rateLocked, moneyLocked: E.L.moneyLocked });
+      const send = () => api.saveOrder({ workspaceId: S.ws.id, order: { ...payload }, expectedVersion: E.order ? E.order.version : null });
       await busy(btn, async () => {
         try {
-          const res = await api.saveOrder({ workspaceId: S.ws.id, order: payload, expectedVersion: E.order ? E.order.version : null });
+          let res;
+          try { res = await send(); }
+          catch (ex) {
+            // another device took the code meanwhile: retry once with the next CD number
+            const next = !E.order && ex && ex.code === 'DUPLICATE_ORDER_CODE' ? bumpOrderCode(payload.order_code) : null;
+            if (!next) throw ex;
+            payload.order_code = next; E.form.orderCode = next;
+            const inp = document.querySelector('[data-f="orderCode"]'); if (inp) inp.value = next;
+            res = await send();
+            toast(`Mã đơn đã được dùng, đơn này lấy mã ${next}.`, 'ok');
+          }
           E.dirty = false;
           toast(E.order ? 'Đã lưu thay đổi.' : 'Đã tạo đơn.', 'ok');
           if (!E.order && res?.id) history.replaceState(null, '', `#/don/${encodeURIComponent(res.id)}`);
@@ -640,7 +653,7 @@
         <section class="card" aria-label="Tiến độ đơn hàng">
           <h2 class="sec-title">Tiến độ đơn hàng</h2>
           <div class="steps" role="group" aria-label="Bước theo dõi">
-            ${[1, 2, 3, 4].map((n) => `<button type="button" class="stepbtn" data-step="${n}" aria-pressed="${o.tracking_step >= n}"${dis(!stepsOn)}><b>${n}</b>${esc(stepLabel(n))}</button>`).join('')}
+            ${[1, 2, 3, 4].map((n) => `<button type="button" class="stepbtn${o.tracking_step > n ? ' done' : ''}" data-step="${n}"${o.tracking_step === n ? ' aria-current="step"' : ''}${dis(!stepsOn)}><b>${n}</b>${esc(stepLabel(n))}</button>`).join('')}
           </div>
           ${stepsOn ? '<p class="muted small">Bấm lại bước hiện tại để lùi một bước. Bước 4 cần nhập phí ship nội địa VN.</p>' : ''}
         </section>
@@ -657,24 +670,40 @@
       if ($('ed-reports')) $('ed-reports').addEventListener('click', (e) => { if (guardDirty()) return; onReportClick(e); });
       box.addEventListener('click', onMoreClick);
     }
+    // Leaving the editor with unsaved edits: ask in an in-page dialog (links), native prompt for tab close.
+    // The browser Back button is not intercepted (deferred).
+    document.addEventListener('click', (ev) => {
+      const a = ev.target.closest && ev.target.closest('a[href]');
+      if (!a || ev.defaultPrevented || a.target || !E.dirty || !/^#\/don\//.test(location.hash) || !document.getElementById('editor')) return;
+      const href = a.getAttribute('href');
+      if (href === location.hash) return;
+      ev.preventDefault();
+      askConfirm({ title: 'Bỏ thay đổi chưa lưu?', text: 'Bạn đã sửa đơn nhưng chưa bấm lưu. Rời trang này sẽ mất các chỉnh sửa đó.', ok: 'Rời trang' })
+        .then((yes) => { if (yes) { E.dirty = false; if (href.startsWith('#')) location.hash = href; else location.href = href; } });
+    }, true);
+    window.addEventListener('beforeunload', (ev) => { if (E.dirty) { ev.preventDefault(); ev.returnValue = ''; } });
     function guardDirty() {
       if (!E.dirty) return false;
       toast('Bạn có thay đổi chưa lưu. Hãy bấm "Lưu thay đổi" trước khi thực hiện thao tác này.', 'error');
       return true;
     }
-    function reportFor(kind, amount) {
+    function reportFor(kind, amount, reported) {
       const o = E.order;
-      return { kind, amount, order: { id: o.id, order_code: o.order_code, customer_name: o.customer_name, version: o.version } };
+      return { kind, amount, reported, order: { id: o.id, order_code: o.order_code, customer_name: o.customer_name, version: o.version } };
     }
     // Run an RPC for the current order; a conflict reloads the latest version with the agreed toast.
     async function act(btn, fn, okMsg) {
-      await busy(btn, async () => {
-        try { await fn(); toast(okMsg, 'ok'); await route(); }
-        catch (ex) {
-          if (ex instanceof ConflictError) { toast(`Đơn vừa được ${ex.by || 'người khác'} cập nhật — đã tải lại bản mới`, 'error'); await route(); }
-          else toast(editorErrorText(ex), 'error');
-        }
-      });
+      const others = [...document.querySelectorAll('#ed-more button')].filter((x) => !x.disabled && x !== btn);
+      others.forEach((x) => { x.disabled = true; });
+      try {
+        await busy(btn, async () => {
+          try { await fn(); toast(okMsg, 'ok'); await route(); }
+          catch (ex) {
+            if (ex instanceof ConflictError) { toast(`Đơn vừa được ${ex.by || 'người khác'} cập nhật — đã tải lại bản mới`, 'error'); await route(); }
+            else toast(editorErrorText(ex), 'error');
+          }
+        });
+      } finally { others.forEach((x) => { if (x.isConnected) x.disabled = false; }); }
     }
     function onMoreClick(e) {
       const o = E.order;
@@ -694,10 +723,10 @@
       const a = E.L.a;
       if (what === 'deposit') {
         const reported = (o.open_reports ?? []).find((r) => r.kind === 'deposit');
-        openConfirm(reportFor('deposit', reported ? Number(reported.amount) : depositSummary(Number(o.sale_price) || 0, o.deposit_pct).amount));
+        openConfirm(reportFor('deposit', reported ? Number(reported.amount) : depositSummary(Number(o.sale_price) || 0, o.deposit_pct).amount, !!reported));
       } else if (what === 'settlement') {
         const reported = (o.open_reports ?? []).find((r) => r.kind === 'settlement');
-        openConfirm(reportFor('settlement', reported ? Number(reported.amount) : a.settlementDue));
+        openConfirm(reportFor('settlement', reported ? Number(reported.amount) : a.settlementDue, !!reported));
       } else if (what === 'complete') {
         act(b, () => api.completeOrder({ orderId: o.id, expectedVersion: o.version }), 'Đã hoàn tất đơn.');
       } else if (what === 'cancel') {
@@ -752,7 +781,7 @@
           await route();
         } catch (ex) {
           if (ex instanceof ConflictError) { $('dlg-ship').close(); toast(`Đơn vừa được ${ex.by || 'người khác'} cập nhật — đã tải lại bản mới`, 'error'); await route(); }
-          else err.textContent = editorErrorText(ex);
+          else err.textContent = editorErrorText(ex, { shipLocked: true });
         }
       });
     });
@@ -802,7 +831,7 @@
       confirming = r;
       const kind = r.kind === 'settlement' ? 'tất toán' : 'cọc';
       $('confirm-title').textContent = `Xác nhận đã nhận tiền ${kind}`;
-      $('confirm-summary').textContent = `${r.order?.customer_name || 'Khách'} · ${r.order?.order_code || ''} · khách báo ${formatVnd(r.amount)}`;
+      $('confirm-summary').textContent = `${r.order?.customer_name || 'Khách'} · ${r.order?.order_code || ''} · ` + (r.id || r.reported ? `khách báo ${formatVnd(r.amount)}` : `số tiền gợi ý ${formatVnd(r.amount)} (khách chưa báo chuyển khoản)`);
       $('confirm-amount').value = String(Math.round(Number(r.amount) || 0));
       $('confirm-error').textContent = '';
       $('confirm-copy').classList.add('hidden');

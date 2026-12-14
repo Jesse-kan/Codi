@@ -138,10 +138,22 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     return clientPromise;
   };
   let memory = new Map();
-  const store = () => storage ?? (globalThis.localStorage ?? {
-    getItem: (k) => (memory.has(k) ? memory.get(k) : null),
-    setItem: (k, v) => memory.set(k, String(v)),
-  });
+  // Never throws: localStorage can be missing or blocked (private mode, sandboxed iframe).
+  const store = () => {
+    const base = storage ?? (() => { try { return globalThis.localStorage; } catch { return undefined; } })();
+    return {
+      getItem(k) {
+        try { if (base) return base.getItem(k) ?? (memory.has(k) ? memory.get(k) : null); } catch { /* fall back */ }
+        return memory.has(k) ? memory.get(k) : null;
+      },
+      setItem(k, v) {
+        memory.set(k, String(v));
+        try { base?.setItem(k, v); } catch { /* kept in memory */ }
+      },
+    };
+  };
+  // Order ids of the active workspace seen by listOrders/getOrder (for filtering payment_reports events).
+  const knownOrderIds = new Set();
   const here = () => location ?? globalThis.location;
 
   async function rpc(name, params) {
@@ -203,6 +215,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     if (pat) b = b.or(`order_code.ilike.${pat},customer_name.ilike.${pat},customer_phone.ilike.${pat}`);
     b = b.order('updated_at', { ascending: false }).limit(ORDER_LIST_LIMIT);
     const { data } = await query(b);
+    for (const o of data ?? []) if (o?.id) knownOrderIds.add(o.id);
     return data ?? [];
   }
 
@@ -220,13 +233,16 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     if (!row) return null;
     const { order_items, order_tracking, order_payments, payment_reports, ...rest } = row;
     const activity = a.data ?? [];
+    knownOrderIds.add(row.id);
     const legOrder = { cn: 0, intl: 1, vn: 2 };
     return {
       ...rest,
       items: [...(order_items ?? [])].sort((x, y) => (x.position ?? 0) - (y.position ?? 0)),
       tracking: [...(order_tracking ?? [])].sort((x, y) => (legOrder[x.leg] ?? 3) - (legOrder[y.leg] ?? 3)),
       payments: [...(order_payments ?? [])].sort((x, y) => String(x.confirmed_at).localeCompare(String(y.confirmed_at))),
-      open_reports: payment_reports ?? [],
+      open_reports: [...(payment_reports ?? [])].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))),
+      // only the uuid is on the orders table; take the label from the activity row by that actor if present
+      updated_by_label: activity.find((x) => x.actor && x.actor === rest.updated_by)?.actor_label ?? null,
       activity,
       last_activity: activity[0] ?? null,
     };
@@ -280,7 +296,16 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   async function importLegacyOrders({ workspaceId, orders }) {
     const total = { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] };
     for (let i = 0; i < orders.length; i += IMPORT_CHUNK) {
-      const r = await rpc('import_legacy_orders', { p_workspace: workspaceId, p_orders: orders.slice(i, i + IMPORT_CHUNK) });
+      let r;
+      try {
+        r = await rpc('import_legacy_orders', { p_workspace: workspaceId, p_orders: orders.slice(i, i + IMPORT_CHUNK) });
+      } catch (e) {
+        const err = e instanceof OrdersApiError ? e : toApiError(e);
+        const wrapped = new OrdersApiError(err.code, `${err.message} (đã nhập ${total.inserted}/${orders.length} đơn trước khi lỗi)`, err.detail);
+        wrapped.chunkIndex = i / IMPORT_CHUNK;
+        wrapped.partial = { ...total, skipped_reasons: [...total.skipped_reasons], warnings: [...total.warnings] };
+        throw wrapped;
+      }
       total.inserted += r?.inserted ?? 0;
       total.skipped += r?.skipped ?? 0;
       total.skipped_reasons.push(...(r?.skipped_reasons ?? []));
@@ -306,12 +331,30 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   async function subscribe(onChange) {
     const w = await requireWorkspace();
     const c = await getClient();
+    let done = false;
+    // Realtime applies RLS to postgres_changes once the tables are in the supabase_realtime publication
+    // (migration 20261214000350); DELETE events are not RLS-filtered, but orders are never hard-deleted.
+    // payment_reports has no workspace_id, so a user owning several shops also receives other shops'
+    // reports: keep only those whose order belongs to the active workspace.
     const emit = (table) => (p) => onChange({ table, type: p.eventType, record: p.new ?? p.old ?? null });
+    const belongs = async (orderId) => {
+      if (!orderId) return false;
+      if (knownOrderIds.has(orderId)) return true;
+      try {
+        const { count } = await query(c.from('orders').select('id', { count: 'exact', head: true })
+          .eq('id', orderId).eq('workspace_id', w.id));
+        if ((count ?? 0) > 0) { knownOrderIds.add(orderId); return true; }
+      } catch { /* treat as foreign */ }
+      return false;
+    };
+    const emitReport = (p) => {
+      const rec = p.new ?? p.old ?? null;
+      belongs(rec?.order_id).then((ok) => { if (ok && !done) emit('payment_reports')(p); });
+    };
     const ch = c.channel(`orders-${w.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `workspace_id=eq.${w.id}` }, emit('orders'))
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'payment_reports' }, emit('payment_reports'))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'payment_reports' }, emitReport)
       .subscribe();
-    let done = false;
     return () => { if (!done) { done = true; c.removeChannel(ch); } };
   }
 

@@ -316,3 +316,68 @@ test('customerLinkUrl / defaultLinkBase / shareMessage', () => {
   assert.equal(shareMessage({ customerName: 'Lan', orderCode: 'C-01', url: 'https://u/#t' }),
     'Chào Lan, shop gửi link theo dõi đơn C-01: https://u/#t');
 });
+
+test('subscribe: payment_reports events from other shops are dropped, own shop kept', async () => {
+  const c = fakeClient({ rpc: oneShop, tables: { orders: (calls) => {
+    const id = calls.find((x) => x[0] === 'eq' && x[1] === 'id')[2];
+    return { data: null, error: null, count: id === 'mine' ? 1 : 0 };
+  } } });
+  const seen = [];
+  await api(c).subscribe((e) => seen.push(e));
+  const rep = c.channels[0].handlers.find((h) => h.filter.table === 'payment_reports');
+  rep.cb({ eventType: 'INSERT', new: { id: 'r1', order_id: 'other' } });
+  rep.cb({ eventType: 'INSERT', new: { id: 'r2', order_id: 'mine' } });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(seen.map((e) => e.record.id), ['r2']);
+  const q = find(c, 'orders').at(-1);
+  assert.ok(callsOf(q, 'eq').some((x) => x[1] === 'workspace_id' && x[2] === WS1));
+});
+
+test('subscribe: known order ids (from listOrders) skip the head query', async () => {
+  const c = fakeClient({ rpc: oneShop, tables: { orders: { data: [{ id: 'known' }], error: null } } });
+  const a = api(c);
+  await a.listOrders({});
+  const n = find(c, 'orders').length;
+  const seen = [];
+  await a.subscribe((e) => seen.push(e));
+  c.channels[0].handlers.find((h) => h.filter.table === 'payment_reports').cb({ eventType: 'INSERT', new: { id: 'r', order_id: 'known' } });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(seen.length, 1);
+  assert.equal(find(c, 'orders').length, n);
+});
+
+test('getOrder: open_reports sorted by created_at, updated_by_label from activity', async () => {
+  const c = fakeClient({ tables: {
+    orders: { data: { id: 'o', updated_by: 'u1', payment_reports: [{ id: 'b', created_at: '2026-02' }, { id: 'a', created_at: '2026-01' }] }, error: null },
+    order_activity: { data: [{ id: 2, actor: 'u2', actor_label: 'x' }, { id: 1, actor: 'u1', actor_label: 'a@x.vn' }], error: null },
+  } });
+  const o = await api(c).getOrder('o');
+  assert.deepEqual(o.open_reports.map((r) => r.id), ['a', 'b']);
+  assert.equal(o.updated_by_label, 'a@x.vn');
+});
+
+test('storage that throws never breaks activeWorkspace/setActiveWorkspace', async () => {
+  const bad = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+  const two = fakeClient({ rpc: { my_workspaces: { data: [{ workspace_id: WS1, shop_name: 'A' }, { workspace_id: WS2, shop_name: 'B' }], error: null } } });
+  const a = api(two, bad);
+  assert.equal(await a.activeWorkspace(), null);
+  a.setActiveWorkspace(WS2);
+  assert.deepEqual(await a.activeWorkspace(), { id: WS2, shopName: 'B' });
+  const one = fakeClient({ rpc: oneShop });
+  assert.deepEqual(await api(one, bad).activeWorkspace(), { id: WS1, shopName: 'A' });
+});
+
+test('importLegacyOrders: failing chunk throws OrdersApiError with partial totals', async () => {
+  let n = 0;
+  const c = fakeClient({ rpc: { import_legacy_orders: (p) => {
+    if (++n === 2) return { data: null, error: { message: 'INVALID_PAYLOAD' } };
+    return { data: { inserted: 200, skipped: 0, skipped_reasons: [], warnings: [{ code: 'W' }] }, error: null };
+  } } });
+  const orders = Array.from({ length: 450 }, (_, i) => ({ legacy_id: String(i) }));
+  await assert.rejects(api(c).importLegacyOrders({ workspaceId: WS1, orders }), (e) => {
+    assert.ok(e instanceof OrdersApiError); assert.equal(e.code, 'INVALID_PAYLOAD');
+    assert.equal(e.partial.inserted, 200); assert.equal(e.partial.warnings.length, 1); assert.equal(e.chunkIndex, 1);
+    return true;
+  });
+  assert.equal(n, 2);
+});

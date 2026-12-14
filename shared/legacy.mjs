@@ -28,6 +28,11 @@ function collector() {
   };
 }
 
+function appendNote(notes, extra) {
+  if (!notes) return extra;
+  const room = 2000 - extra.length - 1;
+  return `${notes.length > room ? notes.slice(0, Math.max(0, room)) : notes}\n${extra}`;
+}
 function cut(v, max, add, label) {
   const t = str(v);
   if (t.length <= max) return t;
@@ -35,30 +40,42 @@ function cut(v, max, add, label) {
   return t.slice(0, max);
 }
 
-// Old items only keep unitPrice and subtotalVnd (fee and ship were folded into the subtotal). The editor
-// recomputes (unit*qty + ship) * rate + fee*qty, so the difference is stored as a per-unit VND fee: that way
-// the stored subtotal (and the profit it contained) survives the first edit.
+// Old items only keep unitPrice and subtotalVnd (ship fee and profit were folded into the subtotal). The editor
+// recomputes (unit*qty + ship) * rate + fee*qty, so the difference D = subtotal - unit*qty*rate has to be split
+// back: the share that was profit goes to fee_val, the rest (a ship fee) to ship_fee in the order currency.
+// mapItem only measures; allocateFees() does the split once the order-level profit is known.
 function mapItem(raw, rate, add) {
   const it = isObj(raw) ? raw : {};
   const qty = Math.max(1, Math.round(num(it.qty) ?? 1));
   let unit = Math.max(0, num(it.unitPrice) ?? 0);
   const given = num(it.subtotalVnd);
   let sub = given != null && given >= 0 ? Math.round(given) : null;
-  let fee = 0;
+  let diff = 0, ship = 0, fee = 0;
   if (rate > 0) {
     const base = unit * qty * rate;
     if (sub == null) sub = Math.round(base);
-    else {
-      const diff = sub - base;
-      if (diff >= -0.5) fee = Math.max(0, Number((diff / qty).toFixed(6)));
-      else { unit = 0; fee = Number((sub / qty).toFixed(6)); add(`sản phẩm "${str(it.name) || 'Sản phẩm'}": thành tiền nhỏ hơn đơn giá × tỷ giá, ghi theo thành tiền.`); }
+    else if (sub - base >= -0.5) diff = Math.max(0, sub - base);
+    else { // inconsistent data: keep the subtotal, carried as a ship amount (no profit)
+      unit = 0; ship = Number((sub / rate).toFixed(6));
+      add(`sản phẩm "${str(it.name) || 'Sản phẩm'}": thành tiền nhỏ hơn đơn giá × tỷ giá, ghi theo thành tiền.`);
     }
   } else if (sub == null) sub = 0;
-  const out = { name: cut(str(it.name) || 'Sản phẩm', 200, add, 'Tên sản phẩm'), qty, unit_price: unit, ship_fee: 0, fee_type: 'vnd', fee_val: fee, subtotal_vnd: sub };
+  const item = { name: cut(str(it.name) || 'Sản phẩm', 200, add, 'Tên sản phẩm'), qty, unit_price: unit, ship_fee: ship, fee_type: 'vnd', fee_val: fee, subtotal_vnd: sub };
   const variant = cut(it.variant, 200, add, 'Phân loại');
-  if (variant) out.variant = variant;
-  if (typeof it.image === 'string' && it.image) out.image = it.image;
-  return out;
+  if (variant) item.variant = variant;
+  if (typeof it.image === 'string' && it.image) item.image = it.image;
+  return { item, diff };
+}
+
+function allocateFees(mapped, rate, profit) {
+  const total = mapped.reduce((n, m) => n + m.diff, 0);
+  if (!(rate > 0) || total <= 0) return;
+  const share = Math.min(1, Math.max(0, profit) / total);
+  for (const { item, diff } of mapped) {
+    if (diff <= 0) continue;
+    item.fee_val = Number(((diff * share) / item.qty).toFixed(6));
+    item.ship_fee = Number(((diff - diff * share) / rate).toFixed(6));
+  }
 }
 
 export function legacyToImport(oldOrders, oldSettings, opts = {}) {
@@ -110,7 +127,10 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
     }
 
     // items
-    let items = Array.isArray(o.items) ? o.items.map((it) => mapItem(it, rate ?? 0, add)) : [];
+    const profit = Math.round(num(o.profit) ?? 0);
+    const mappedItems = Array.isArray(o.items) ? o.items.map((it) => mapItem(it, rate ?? 0, add)) : [];
+    allocateFees(mappedItems, rate ?? 0, profit);
+    let items = mappedItems.map((m) => m.item);
     const itemSum = items.reduce((s, it) => s + it.subtotal_vnd, 0);
 
     // sale price
@@ -121,8 +141,12 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
     }
     sale = Math.round(sale);
     if (items.length === 0) {
-      items = [{ name: 'Đơn cũ', qty: 1, unit_price: 0, ship_fee: 0, fee_type: 'vnd', fee_val: sale, subtotal_vnd: sale }];
-      add('không có sản phẩm, tạo 1 sản phẩm "Đơn cũ".');
+      // known rate: unit price = (sale - profit) / rate and the profit as fee, so the editor reproduces both
+      const p = Math.min(sale, Math.max(0, profit));
+      items = rate > 0
+        ? [{ name: 'Đơn cũ', qty: 1, unit_price: Number(((sale - p) / rate).toFixed(6)), ship_fee: 0, fee_type: 'vnd', fee_val: p, subtotal_vnd: sale }]
+        : [{ name: 'Đơn cũ', qty: 1, unit_price: 0, ship_fee: 0, fee_type: 'vnd', fee_val: sale, subtotal_vnd: sale }];
+      add(rate > 0 ? 'không có sản phẩm, tạo 1 sản phẩm "Đơn cũ".' : 'không có sản phẩm, tạo 1 sản phẩm "Đơn cũ"; chưa có tỷ giá nên hãy nhập tỷ giá rồi kiểm tra lại giá.');
     }
 
     // deposit percent
@@ -147,7 +171,7 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
 
     // A paid order never loses its paid state. The old app rounded deposits to 1.000đ (so 100% or 50% of an odd
     // total can be a few đồng off), so the amount is clamped into [ceil(sale/2), sale] and the change is reported.
-    let dep = null;
+    let dep = null, shortfallNote = null;
     if (status === 'deposited' || status === 'completed') {
       dep = num(o.depositAmount);
       const floor = Math.floor((sale + 1) / 2); // ceil(sale / 2)
@@ -159,8 +183,16 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
         add(`tiền cọc ${fmt(dep)}đ vượt giá bán ${fmt(sale)}đ${dep - sale < 1000 ? ' (do làm tròn 1.000đ của app cũ)' : ''}, ghi thành ${fmt(sale)}đ.`);
         dep = sale;
       } else if (dep < floor) {
-        add(`tiền cọc ${fmt(dep)}đ thấp hơn mức tối thiểu 50% (${fmt(floor)}đ)${floor - dep < 1000 ? ' (do làm tròn của app cũ)' : ''}, nâng lên ${fmt(floor)}đ. Hãy kiểm tra lại.`);
-        dep = floor;
+        if (floor - dep < 1000 || status === 'completed') {
+          // old app rounding (< 1.000đ), or a finished order whose payments still total sale + vnShip
+          add(`tiền cọc ${fmt(dep)}đ thấp hơn mức tối thiểu 50% (${fmt(floor)}đ)${floor - dep < 1000 ? ' (do làm tròn của app cũ)' : ''}, nâng lên ${fmt(floor)}đ. Hãy kiểm tra lại.`);
+          dep = floor;
+        } else {
+          // a real shortfall: never invent money. Imported unpaid, the old figure kept in the note.
+          add(`CHÚ Ý: app cũ ghi đã cọc ${fmt(dep)}đ, thấp hơn mức tối thiểu 50% (${fmt(floor)}đ) nên nhập thành chờ cọc, chưa ghi khoản tiền nào. Số cũ được lưu vào ghi chú, hãy đối chiếu rồi xác nhận lại tiền cọc.`);
+          shortfallNote = `App cũ ghi đã cọc ${fmt(dep)}đ`;
+          status = 'pending'; dep = null;
+        }
       }
     }
 
@@ -170,11 +202,11 @@ export function legacyToImport(oldOrders, oldSettings, opts = {}) {
       customer_name: cut(o.customerName, 200, add, 'Tên khách'),
       customer_phone: cut(o.customerPhone, 50, add, 'Số điện thoại'),
       eta: cut(o.eta, 200, add, 'Ngày dự kiến'),
-      notes: cut(o.notes, 2000, add, 'Ghi chú'),
+      notes: shortfallNote ? appendNote(cut(o.notes, 2000, add, 'Ghi chú'), shortfallNote) : cut(o.notes, 2000, add, 'Ghi chú'),
       policy: cut(o.policy, 2000, add, 'Chính sách'),
       currency,
       sale_price: sale,
-      profit: Math.round(num(o.profit) ?? 0),
+      profit,
       deposit_pct: pct,
       status,
       tracking_step: cs,
@@ -295,7 +327,7 @@ export async function prepareImages(orders, { upload, onProgress } = {}) {
   return { orders: out, warnings: w.done(), failed };
 }
 
-const SHOP_DENY = /^[0-9+\s.]{8,15}$/;
+const PHONE_RE = /^[0-9+\s.]{8,15}$/;
 /** Same rules as the Cài đặt form; `banks` = valid bank ids. Returns the values safe to fill and a warning per skipped group. */
 export function validateShopFill(settings, banks) {
   const fill = {}; const warnings = [];
@@ -303,7 +335,7 @@ export function validateShopFill(settings, banks) {
   if (s.shop_name) fill.shop_name = s.shop_name;
   if (s.deposit_policy) fill.deposit_policy = s.deposit_policy;
   if (s.shop_phone) {
-    if (SHOP_DENY.test(s.shop_phone)) fill.shop_phone = s.shop_phone;
+    if (PHONE_RE.test(s.shop_phone)) fill.shop_phone = s.shop_phone;
     else warnings.push('Số điện thoại shop của app cũ không đúng định dạng nên không bổ sung.');
   }
   if (s.bank_number) {

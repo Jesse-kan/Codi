@@ -374,7 +374,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     if (error && !/already exists|duplicate|409/i.test(text)) {
       // The bucket itself refused this file (size / mime): skipping the image is right. Anything else
       // (network, auth, 5xx) is retriable, so the caller must not import the order without its image.
-      if (/413|too large|exceed|maximum allowed|mime|not supported|unsupported|invalid.*(type|format)/i.test(text)) {
+      if (String(error.statusCode) === '413' || /exceeded the maximum|payload too large|mime type|not supported|unsupported|invalid.*(file type|format)/i.test(text)) {
         throw new OrdersApiError('IMAGE_REJECTED', 'Ảnh không được chấp nhận.', { message: error.message ?? null });
       }
       throw new OrdersApiError('UPLOAD_FAILED', 'Không tải được ảnh lên.', { message: error.message ?? null });

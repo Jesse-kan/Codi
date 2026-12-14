@@ -1122,7 +1122,7 @@
               shopWarn = v.warnings;
               if (Object.keys(v.fill).length) {
                 await api.saveSettings({ workspaceId: wsId, settings: v.fill });
-                if (v.fill.shop_name) { S.ws = { ...S.ws, shopName: v.fill.shop_name }; setShopName(v.fill.shop_name); }
+                if (v.fill.shop_name && S.ws && S.ws.id === wsId) { S.ws = { ...S.ws, shopName: v.fill.shop_name }; setShopName(v.fill.shop_name); }
                 shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = true;
               }
             } catch { shopNote = 'Chưa bổ sung được thông tin shop từ app cũ, bạn có thể nhập tay ở phần trên.'; }

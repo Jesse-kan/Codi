@@ -593,9 +593,10 @@ try {
 
     // file size cap
     const huge = path.join(SHOTS, 'legacy-huge.json'); fs.writeFileSync(huge, Buffer.alloc(21 * 1024 * 1024, 32));
+    const before = (await calls(page)).filter((c) => c[0] === 'importLegacyOrders').length;
     await page.setInputFiles('#imp-file', huge);
     await page.waitForFunction(() => /quá lớn/.test(document.getElementById('imp-result').textContent));
-    check('file over 20 MB rejected in Vietnamese', true);
+    check('file over 20 MB rejected in Vietnamese, nothing sent', /trên 20 MB/.test(await page.textContent('#imp-result')) && (await calls(page)).filter((c) => c[0] === 'importLegacyOrders').length === before);
 
     // this browser has old data: localStorage path
     await page.evaluate((o) => { window.__STUB.importResult = { inserted: 1, skipped: 0, skipped_reasons: [], warnings: [] }; localStorage.setItem('codi_app_orders_v1', JSON.stringify(o)); }, [mk('ls_1', 'LS-1')]);

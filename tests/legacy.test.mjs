@@ -47,7 +47,7 @@ test('Review Focus 1: 5 odd orders -> 5 import orders, defaults and one warning 
   const a2 = by(r, 'CD-002');
   assert.equal(a2.deposit_pct, 50);
   assert.equal(a2.exchange_rate, 1);
-  assert.deepEqual(a2.items, [{ name: 'Đơn cũ', qty: 1, unit_price: 0, ship_fee: 0, fee_type: 'vnd', fee_val: 500000, subtotal_vnd: 500000 }]);
+  assert.deepEqual(a2.items, [{ name: 'Đơn cũ', qty: 1, unit_price: 500000, ship_fee: 0, fee_type: 'vnd', fee_val: 0, subtotal_vnd: 500000 }]);
   assert.equal(a2.status, 'pending');
 
   const a3 = by(r, 'CD-003');
@@ -93,13 +93,15 @@ test('missing currency defaults to VND with a warning', () => {
   assert.equal(r.warnings.filter((w) => /loại tiền/i.test(w)).length, 1);
 });
 
-test('paid orders never lose their paid state: deposit is clamped into [floor, sale] with a warning', () => {
+test('deposit branches: < 1.000đ gap lifted, bigger gap -> pending + note, above sale clamped, none -> pending', () => {
   const mk = (id, sale, dep, extra = {}) => ({ id, orderCode: id, currency: 'VND', exchangeRate: 1, salePrice: sale, depositPct: 50, depositAmount: dep, status: 'deposited', items: [item({ subtotalVnd: sale })], ...extra });
   const r = legacyToImport([mk('r1', 1230001, 615000), mk('r2', 1000000, 100000), mk('r3', 1000000, 500000), mk('r4', 1000000, 5000000), mk('r5', 1000000, 0)], {});
   assert.equal(by(r, 'r1').deposit_amount, 615001);     // ceil(1230001 / 2)
   assert.equal(by(r, 'r1').status, 'deposited');
-  assert.equal(by(r, 'r2').deposit_amount, 500000);     // short by >= 1000: still lifted to the floor, still deposited
-  assert.equal(by(r, 'r2').status, 'deposited');
+  assert.equal(by(r, 'r2').status, 'pending');          // short by >= 1000: no invented money, imported as pending
+  assert.ok(!('deposit_amount' in by(r, 'r2')));
+  assert.match(by(r, 'r2').notes, /App cũ ghi đã cọc 100\.000đ/);
+  assert.match(r.warnings.find((w) => /Đơn r2:/.test(w)), /chờ cọc/);
   assert.equal(by(r, 'r3').deposit_amount, 500000);
   assert.equal(by(r, 'r4').deposit_amount, 1000000);    // above sale: clamped
   assert.equal(by(r, 'r4').status, 'deposited');
@@ -396,4 +398,52 @@ test('I7: an upload that fails for a retriable reason keeps the order out of the
   assert.equal(calls, 2, 'stops uploading the failed order');
   assert.equal(r.warnings.length, 1);
   assert.ok(!('image_path' in r.orders[0].items[0]));
+});
+
+test('real shortfall: a note keeps the old figure after the user note, truncated to 2000 chars', () => {
+  const sale = 1000000;
+  const o = legacyToImport([{ id: 'n', orderCode: 'N', currency: 'VND', exchangeRate: 1, salePrice: sale, depositPct: 50, depositAmount: 100000, status: 'deposited', notes: 'giao giờ HC', items: [item({ subtotalVnd: sale })] }], {}).orders[0];
+  assert.equal(o.notes, 'giao giờ HC\nApp cũ ghi đã cọc 100.000đ');
+  const long = legacyToImport([{ id: 'n', orderCode: 'N', currency: 'VND', exchangeRate: 1, salePrice: sale, depositAmount: 100000, status: 'deposited', notes: 'x'.repeat(3000), items: [item({ subtotalVnd: sale })] }], {}).orders[0];
+  assert.ok(long.notes.length <= 2000);
+  assert.match(long.notes, /App cũ ghi đã cọc 100\.000đ$/);
+});
+
+test('completed order with a big deposit gap keeps completed; payments still total sale + vnShip', () => {
+  const o = legacyToImport([{ id: 'c', orderCode: 'C', currency: 'VND', exchangeRate: 1, salePrice: 1000000, depositPct: 50, depositAmount: 100000, status: 'completed', trackingStep: 4, vnShip: 20000, items: [item({ subtotalVnd: 1000000 })] }], {}).orders[0];
+  assert.equal(o.status, 'completed');
+  assert.equal(o.deposit_amount + o.settlement_amount, 1020000);
+});
+
+test('I2b: profit stays put when old items had a ship fee (profit 100.000 does not inflate)', () => {
+  // 100 CNY x2, ship 10 CNY, fee 50.000 per unit, rate 3650 -> (200 + 10) * 3650 + 100000 = 866.500
+  const old = { ...normal(), exchangeRate: 3650, salePrice: 866500, profit: 100000, status: 'pending', items: [{ name: 'A', qty: 2, unitPrice: 100, subtotalVnd: 866500 }] };
+  const o = legacyToImport([old], {}).orders[0];
+  const f = orderToForm(o);
+  const t = computeTotals(f.items, formRate(f));
+  assert.equal(t.salePrice, 866500);
+  assert.equal(t.profit, 100000);
+  assert.ok(o.items[0].ship_fee > 9.99 && o.items[0].ship_fee < 10.01);
+});
+
+test('I2b: two items, profit shared in proportion, sale and profit round-trip', () => {
+  const old = { ...normal(), exchangeRate: 3650, salePrice: 866500 + 400000, profit: 150000, status: 'pending',
+    items: [{ name: 'A', qty: 2, unitPrice: 100, subtotalVnd: 866500 }, { name: 'B', qty: 1, unitPrice: 100, subtotalVnd: 400000 }] };
+  const o = legacyToImport([old], {}).orders[0];
+  const f = orderToForm(o);
+  const t = computeTotals(f.items, formRate(f));
+  assert.equal(t.salePrice, 1266500);
+  assert.ok(Math.abs(t.profit - 150000) <= 2, String(t.profit));
+});
+
+test('I2b: "Đơn cũ" fallback with a known rate keeps sale and profit; unknown rate warns', () => {
+  const old = { id: 'e', orderCode: 'E', currency: 'CNY', exchangeRate: 3650, salePrice: 1000000, profit: 200000, depositPct: 50, status: 'pending' };
+  const o = legacyToImport([old], {}).orders[0];
+  const f = orderToForm(o);
+  const t = computeTotals(f.items, formRate(f));
+  assert.equal(t.salePrice, 1000000);
+  assert.equal(t.profit, 200000);
+  const r = legacyToImport([{ ...old, exchangeRate: 0 }], {});
+  assert.equal(r.orders[0].items[0].fee_val, 1000000);
+  assert.ok(r.warnings.some((w) => /tỷ giá/.test(w)));
 });

@@ -461,6 +461,8 @@ test('uploadOrderImage: bucket refusals (size/mime) are IMAGE_REJECTED, network 
   assert.equal(await code({ message: 'The object exceeded the maximum allowed size', statusCode: '413' }), 'IMAGE_REJECTED');
   assert.equal(await code({ message: 'mime type image/gif is not supported' }), 'IMAGE_REJECTED');
   assert.equal(await code({ message: 'Failed to fetch' }), 'UPLOAD_FAILED');
+  assert.equal(await code({ message: 'Rate limit exceeded', statusCode: '429' }), 'UPLOAD_FAILED');
+  assert.equal(await code({ message: 'Request exceeds the connection limit', statusCode: '503' }), 'UPLOAD_FAILED');
   assert.equal(await code({ message: 'Internal error', statusCode: '500' }), 'UPLOAD_FAILED');
   assert.equal(await code({ message: 'Invalid JWT', statusCode: '401' }), 'UPLOAD_FAILED');
 });

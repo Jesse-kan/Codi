@@ -157,28 +157,30 @@ async function writer(req: Request, workspace: string) {
 }
 
 async function ai(body: Record<string, unknown>) {
-  need(env("STUDIO_GEMINI_KEY"), "Chưa cấu hình Gemini cho Studio.", 503);
+  need(env("STUDIO_ANTHROPIC_KEY"), "Chưa cấu hình Claude cho Studio.", 503);
   const rewrite = body.action === "rewrite_caption";
   const input = rewrite
     ? { caption: text(body.caption, 4000), tone: text(body.tone, 150) }
     : { dna: body.dna, products: body.products, cta: body.cta };
   const instructions = rewrite
     ? "Viết lại caption tiếng Việt theo giọng đã cho, giữ giá và CTA. Chỉ trả caption."
-    : "Gom nhóm thời trang và soạn tối đa 5 bài từ dữ liệu. Trả mảng JSON có tuyen_do, caption, channels. Để suggested_time rỗng. Chỉ dùng IG, Threads, FB.";
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
-    method: "POST", headers: { "x-goog-api-key": env("STUDIO_GEMINI_KEY"), "content-type": "application/json" },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: instructions }] },
-      contents: [{ parts: [{ text: JSON.stringify(input) }] }],
-      ...(rewrite ? {} : { generationConfig: { responseMimeType: "application/json" } }) }),
+    : "Gom nhóm thời trang và soạn tối đa 5 bài từ dữ liệu. Trả duy nhất một mảng JSON (không markdown, không giải thích), mỗi phần tử có tuyen_do, caption, channels. Để suggested_time rỗng. Chỉ dùng IG, Threads, FB.";
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": env("STUDIO_ANTHROPIC_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: env("STUDIO_CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: 4096,
+      system: instructions, messages: [{ role: "user", content: JSON.stringify(input) }] }),
     signal: AbortSignal.timeout(55000),
   });
-  need(response.ok, "Gemini chưa trả kết quả.", 502);
+  need(response.ok, "Claude chưa trả kết quả.", 502);
   const result = await response.json();
-  const output = result.candidates?.[0]?.content?.parts?.find((part: { text?: string; thought?: boolean }) => !part.thought && part.text)?.text;
-  need(output, "Gemini không trả nội dung.", 502);
+  const output = result.content?.filter((part: { type?: string }) => part.type === "text")
+    .map((part: { text: string }) => part.text).join("").trim();
+  need(output, "Claude không trả nội dung.", 502);
   if (rewrite) return { status: "ok", caption: output };
-  const posts = JSON.parse(output);
-  need(Array.isArray(posts), "Gemini trả dữ liệu sai định dạng.", 502);
+  let posts;
+  try { posts = JSON.parse(output.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { posts = null; }
+  need(Array.isArray(posts), "Claude trả dữ liệu sai định dạng.", 502);
   return { status: "ok", posts };
 }
 

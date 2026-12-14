@@ -53,7 +53,7 @@ export const subscribe = async () => () => {};
 export const dismissReport = async (a) => { log('dismissReport', a); (S().dismissed ??= []).push(a.reportId); };
 export const confirmDeposit = async (a) => { log('confirmDeposit', a); if (S().floor) throw new FloorError({ shortBy: S().floor }); };
 export const confirmSettlement = async (a) => { log('confirmSettlement', a); };
-export const saveSettings = async (a) => { log('saveSettings', a); };
+export const saveSettings = async (a) => { log('saveSettings', a); Object.assign(S().settings, a.settings); };
 export const setFxOverride = async (a) => { log('setFxOverride', a); };
 export const telegramTest = async (id) => { log('telegramTest', id); };
 export const getOrder = async (id) => { log('getOrder', id); const d = S().details?.[id]; return d ? JSON.parse(JSON.stringify(d)) : null; };
@@ -69,10 +69,10 @@ export const setStep = async (a) => { log('setStep', a); if (S().actionConflict)
 export const completeOrder = async (a) => { log('completeOrder', a); };
 export const cancelOrder = async (a) => { log('cancelOrder', a); };
 export const rotateCustomerLink = async (a) => { log('rotateCustomerLink', a); };
-export const uploadOrderImage = async (a) => { log('uploadOrderImage', { workspaceId: a.workspaceId, name: a.name, contentType: a.contentType, size: a.bytes.length }); return a.workspaceId + '/orders/' + a.name; };
+export const uploadOrderImage = async (a) => { if (S().uploadFail) throw new OrdersApiError('UPLOAD_FAILED', 'net'); log('uploadOrderImage', { workspaceId: a.workspaceId, name: a.name, contentType: a.contentType, size: a.bytes.length }); return a.workspaceId + '/orders/' + a.name; };
 export const importLegacyOrders = async (a) => { log('importLegacyOrders', a);
   if (S().importFail) { const e = new OrdersApiError('INVALID_PAYLOAD', 'Dữ liệu gửi lên không hợp lệ. (đã nhập 200/450 đơn trước khi lỗi)'); e.partial = S().importFail; throw e; }
-  return S().importResult; };
+  return S().importSeq?.length ? S().importSeq.shift() : S().importResult; };
 export const customerLinkUrl = (token) => 'https://shop.example/Codi/don/#' + token;
 export const shareMessage = ({ customerName, orderCode, url }) => 'Chào ' + customerName + ', shop gửi link theo dõi đơn ' + orderCode + ': ' + url;
 `;
@@ -527,8 +527,9 @@ try {
     fs.writeFileSync(badFile, '{"orders": [1,2');
 
     const s = data();
-    s.importResult = { inserted: 3, skipped: 1, skipped_reasons: [{ legacy_id: 'ord_4', order_code: 'OLD-4', reason: 'ALREADY_IMPORTED' }, { legacy_id: 'ord_3', order_code: 'OLD-2-2', reason: 'DUPLICATE_ORDER_CODE' }],
+    s.importResult = { inserted: 3, skipped: 2, skipped_reasons: [{ legacy_id: 'ord_4', order_code: 'OLD-4', reason: 'ALREADY_IMPORTED' }, { legacy_id: 'ord_3', order_code: 'OLD-2-2', reason: 'DUPLICATE_ORDER_CODE' }],
       warnings: [{ legacy_id: 'ord_2', order_code: XSS, code: 'DEPOSIT_OUT_OF_RANGE', message: '<img src=x onerror="window.__xss=2">' }, { legacy_id: 'ord_9', order_code: 'N', code: 'BRAND_NEW', message: 'english' }] };
+    s.importSeq = [s.importResult, { inserted: 1, skipped: 0, skipped_reasons: [], warnings: [] }];
     const { ctx, page, pageErrors } = await open(s);
     await page.waitForSelector('#fab');
     await page.click('.tab[data-tab="cai-dat"]');
@@ -552,9 +553,12 @@ try {
 
     // good backup file
     await page.setInputFiles('#imp-file', fixture);
-    await page.waitForFunction(() => /Đã chuyển 3 đơn/.test(document.getElementById('imp-result').textContent), null, { timeout: 30000 });
+    await page.waitForFunction(() => /Đã chuyển 4 đơn/.test(document.getElementById('imp-result').textContent), null, { timeout: 30000 });
     const res = await page.innerText('#imp-result');
-    check('summary "Đã chuyển 3 đơn, bỏ qua 1 đơn đã có"', /Đã chuyển 3 đơn, bỏ qua 1 đơn đã có/.test(res), res.slice(0, 120));
+    check('summary "Đã chuyển 4 đơn, bỏ qua 1 đơn (1 đã có từ trước)"', /Đã chuyển 4 đơn, bỏ qua 1 đơn \(1 đã có từ trước\)/.test(res), res.slice(0, 120));
+    const impCalls = (await calls(page)).filter((c) => c[0] === 'importLegacyOrders').map((c) => c[1]);
+    check('I5: duplicate-code order resent once with a suffixed code', impCalls.length === 2 && impCalls[1].orders.length === 1 && impCalls[1].orders[0].legacy_id === 'ord_3' && /^OLD-2-2-\d+$/.test(impCalls[1].orders[0].order_code));
+    check('I5: rename reported in Vietnamese', /mã trùng với một đơn đã có trong shop, đổi thành OLD-2-2-/.test(res));
     const imp = (await calls(page)).find((c) => c[0] === 'importLegacyOrders')[1];
     check('payload uses snake_case and the active shop', imp.workspaceId === 'w1' && imp.orders.length === 4 && imp.orders[0].legacy_id === 'ord_1' && imp.orders[0].deposit_amount === 500000 && imp.orders[0].order_code === 'OLD-1' && !('depositAmount' in imp.orders[0]));
     check('duplicate code renamed, odd currency kept, floor lifted', imp.orders[2].order_code === 'OLD-2-2' && imp.orders[2].currency === 'ZZZ' && imp.orders[3].deposit_amount === 615001);
@@ -564,10 +568,10 @@ try {
     check('image warning (>5 MB) shown', /lớn hơn 5 MB/.test(res));
     check('mapper warnings shown (dup code, currency, deposit pct)', /OLD-2-2/.test(res) && /ZZZ/.test(res) && /thiếu tỷ lệ cọc/.test(res));
     check('server warnings shown in Vietnamese, unknown code tolerated', /thấp hơn 50%/.test(res) && /Đơn N: máy chủ đã điều chỉnh/.test(res));
-    check('skipped (not already-imported) reasons listed', /trùng mã/.test(res));
+    check('I2: items carry fee_type/fee_val so the editor reproduces the subtotal', imp.orders[0].items[0].fee_type === 'vnd' && imp.orders[0].items[0].fee_val >= 0 && imp.orders[0].created_at === undefined);
     check('XSS in warnings is inert text', (await page.evaluate(() => window.__xss)) === undefined && (await page.locator('#imp-result img').count()) === 0);
     const saved = (await calls(page)).find((c) => c[0] === 'saveSettings' && c[1].settings.bank_number);
-    check('empty shop settings filled from the old app, filled ones kept', !saved);
+    check('shop info already filled is left alone', !saved);
     const w = await noHScroll(page); check('no horizontal scroll: import result', w.sw <= w.iw, `${w.sw}<=${w.iw}`);
     await page.locator('#import').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(SHOTS, 'nhap-don-cu.png'), fullPage: true });
@@ -577,6 +581,21 @@ try {
     await page.setInputFiles('#imp-file', fixture);
     await page.waitForFunction(() => /Không có đơn mới/.test(document.getElementById('imp-result').textContent), null, { timeout: 30000 });
     check('re-run: clear "no new orders" message', /4 đơn đã có/.test(await page.textContent('#imp-result')));
+
+    // I7: a retriable upload failure keeps the order out of the import and says so
+    await page.evaluate(() => { window.__STUB.uploadFail = true; window.__STUB.importSeq = [{ inserted: 3, skipped: 0, skipped_reasons: [], warnings: [] }]; });
+    await page.setInputFiles('#imp-file', fixture);
+    await page.waitForFunction(() => /lỗi tải ảnh/.test(document.getElementById('imp-result').textContent), null, { timeout: 30000 });
+    const sent = (await calls(page)).filter((c) => c[0] === 'importLegacyOrders').pop()[1].orders;
+    check('I7: order whose image upload failed is not sent', sent.length === 3 && !sent.some((o) => o.order_code === 'OLD-1'));
+    check('I7: reported as not transferred, run again', /Đơn OLD-1: chưa chuyển vì lỗi tải ảnh, hãy chạy lại/.test(await page.innerText('#imp-result')) && /1 lỗi tải ảnh/.test(await page.innerText('#imp-result')));
+    await page.evaluate(() => { window.__STUB.uploadFail = false; });
+
+    // file size cap
+    const huge = path.join(SHOTS, 'legacy-huge.json'); fs.writeFileSync(huge, Buffer.alloc(21 * 1024 * 1024, 32));
+    await page.setInputFiles('#imp-file', huge);
+    await page.waitForFunction(() => /quá lớn/.test(document.getElementById('imp-result').textContent));
+    check('file over 20 MB rejected in Vietnamese', true);
 
     // this browser has old data: localStorage path
     await page.evaluate((o) => { window.__STUB.importResult = { inserted: 1, skipped: 0, skipped_reasons: [], warnings: [] }; localStorage.setItem('codi_app_orders_v1', JSON.stringify(o)); }, [mk('ls_1', 'LS-1')]);
@@ -589,9 +608,36 @@ try {
     await page.click('#imp-local');
     await page.waitForFunction(() => /trước khi gặp lỗi/.test(document.getElementById('imp-result').textContent));
     const pr = await page.innerText('#imp-result');
-    check('partial failure: counts so far, error text, can re-run safely', /Đã chuyển 200\/1 đơn trước khi gặp lỗi/.test(pr) && /không bị nhân đôi/.test(pr) && /Dữ liệu gửi lên không hợp lệ/.test(pr) && /Đơn P-1/.test(pr));
+    check('partial failure: counts once, error text, can re-run safely', (pr.match(/200/g) || []).length === 1 && /Đã chuyển 200\/1 đơn trước khi gặp lỗi/.test(pr) && /không bị nhân đôi/.test(pr) && /Dữ liệu gửi lên không hợp lệ/.test(pr) && /Đơn P-1/.test(pr));
     check('buttons usable again after failure', !(await page.isDisabled('#imp-local')) && !(await page.isDisabled('#imp-file-btn')));
     check('no page errors (import)', pageErrors.length === 0, pageErrors.join('; '));
+    await ctx.close();
+  }
+  // ---- import fills empty shop info and the form shows it (I6)
+  {
+    const s = data();
+    s.settings = { shop_name: '', shop_phone: '', bank_id: '', bank_number: '', bank_owner: '', deposit_policy: '', default_deposit_pct: 50, telegram_chat_id: '' };
+    s.importResult = { inserted: 1, skipped: 0, skipped_reasons: [], warnings: [] };
+    const file = path.join(SHOTS, 'legacy-shop.json');
+    fs.writeFileSync(file, JSON.stringify({ app: 'Codi', version: 1, settings: { shopName: 'Shop Cũ', shopPhone: '0909 111 222', bankId: 'MB', bankNumber: '9988 7766', bankOwner: 'NGUYEN A', depositPolicy: 'Cọc 50%' },
+      orders: [{ id: 'z1', orderCode: 'Z-1', currency: 'VND', exchangeRate: 1, salePrice: 1000, depositPct: 50, status: 'pending', items: [] }] }));
+    const { ctx, page, pageErrors } = await open(s);
+    await page.waitForSelector('#fab');
+    await page.click('.tab[data-tab="cai-dat"]');
+    await page.waitForSelector('#imp-local');
+    check('I6 setup: shop fields start empty', (await page.inputValue('#s-acc')) === '' && (await page.inputValue('#s-name')) === '');
+    await page.setInputFiles('#imp-file', file);
+    await page.waitForFunction(() => document.getElementById('s-acc') && document.getElementById('s-acc').value === '99887766', null, { timeout: 15000 });
+    check('I6: form inputs show the imported shop info', (await page.inputValue('#s-name')) === 'Shop Cũ' && (await page.inputValue('#s-phone')) === '0909 111 222' && (await page.inputValue('#s-bank')) === 'MB' && (await page.inputValue('#s-owner')) === 'NGUYEN A' && (await page.inputValue('#s-policy')) === 'Cọc 50%');
+    check('I6: header shows the imported shop name', (await page.textContent('#shop-name')) === 'Shop Cũ');
+    check('I6: import result still visible after the re-render', /Đã chuyển 1 đơn/.test(await page.innerText('#imp-result')));
+    const fill = (await calls(page)).find((c) => c[0] === 'saveSettings')[1].settings;
+    check('I6: saved bank number normalised to digits', fill.bank_number === '99887766' && fill.bank_id === 'MB');
+    await page.click('#settings-save');
+    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'saveSettings').length === 2);
+    const again = (await calls(page)).filter((c) => c[0] === 'saveSettings')[1][1].settings;
+    check('I6: a later "Lưu cài đặt" keeps the imported values', again.shop_name === 'Shop Cũ' && again.bank_number === '99887766' && again.bank_owner === 'NGUYEN A');
+    check('no page errors (shop fill)', pageErrors.length === 0, pageErrors.join('; '));
     await ctx.close();
   }
   // ---- zero shops

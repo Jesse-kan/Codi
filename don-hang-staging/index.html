@@ -229,6 +229,7 @@
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
     import {
       LEGACY_ORDERS_KEY, LEGACY_SETTINGS_KEY, legacyToImport, parseLegacyText, parseLegacyStorage, prepareImages, importSummary, serverWarningText, skippedReasonText,
+      imageFailureText, validateShopFill, importWithDuplicateRetry,
     } from '../shared/legacy.mjs';
     import {
       LEGS, bumpOrderCode, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
@@ -238,6 +239,7 @@
     const { ConflictError, FloorError, SettlementError } = api;
     const $ = (id) => document.getElementById(id);
     const screen = $('screen');
+    let importing = false, lastImportParts = null; // import state outlives re-renders of Cài đặt
     const S = { ws: null, workspaces: [], unsub: null, nav: 0, status: null, q: '', reload: null, reports: [] };
 
     // ------------------------------------------------------------ toasts and busy buttons
@@ -1060,10 +1062,12 @@
         } catch (ex) { err.textContent = errText(ex); toast(errText(ex), 'error'); }
       }));
       // ---- import from the old app (localStorage of this browser, or a backup .json)
-      let importing = false;
+      // `importing` and the last result live at module level: leaving and returning to Cài đặt (or the re-render
+      // after filling shop info) must neither start a second run nor lose the result.
       const impBtns = ['imp-local', 'imp-file-btn'];
       const setImporting = (on) => { importing = on; for (const id of impBtns) { const b = $(id); if (!b) continue; b.disabled = on; if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); } };
       function showImport(parts) {
+        lastImportParts = parts;
         const box = $('imp-result'); if (!box) return; // user left the settings screen
         box.textContent = '';
         for (const part of parts) {
@@ -1078,45 +1082,60 @@
           }
         }
       }
+      if (lastImportParts) showImport(lastImportParts);
+      if (importing) setImporting(true);
       async function runImport(parsed) {
         if (importing) return;
         if (parsed.error) { showImport([{ text: parsed.error, cls: 'err' }]); return; }
         if (!parsed.orders.length) { showImport([{ text: 'File không có đơn nào để chuyển.', cls: 'muted' }]); return; }
         setImporting(true);
         const wsId = S.ws.id;
-        let mapped, imgWarn = [];
+        const sameShop = () => { if (!S.ws || S.ws.id !== wsId) throw new Error('Bạn đã đổi shop trong lúc chuyển đơn nên đã dừng. Hãy chạy lại ở đúng shop.'); };
+        let mapped, imgWarn = [], imgFailed = [];
         try {
           showImport([{ text: `Đang đọc ${parsed.orders.length} đơn...`, cls: 'muted' }]);
-          const fx = await api.getFxData();
+          const fx = await api.getFxData(); sameShop();
           mapped = legacyToImport(parsed.orders, parsed.settings, { autoRates: { ...fx.rates, ...fx.overrides } });
-          const hasImages = mapped.orders.some((o) => o.items.some((i) => i.image));
-          if (hasImages) {
+          if (mapped.orders.some((o) => o.items.some((i) => i.image))) {
             const prep = await prepareImages(mapped.orders, {
               upload: (u) => api.uploadOrderImage({ workspaceId: wsId, ...u }),
               onProgress: (n, t) => showImport([{ text: `Đang tải ảnh sản phẩm ${n}/${t}...`, cls: 'muted' }]),
             });
-            mapped = { ...mapped, orders: prep.orders }; imgWarn = prep.warnings;
+            mapped = { ...mapped, orders: prep.orders }; imgWarn = prep.warnings; imgFailed = prep.failed;
           }
+          sameShop();
           showImport([{ text: `Đang chuyển ${mapped.orders.length} đơn...`, cls: 'muted' }]);
-          let res, failure = null;
-          try { res = await api.importLegacyOrders({ workspaceId: wsId, orders: mapped.orders }); }
-          catch (ex) { failure = ex; res = ex.partial || { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] }; }
-          let shopNote = null;
+          let res = { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [], notes: [] }, failure = null;
+          if (mapped.orders.length) {
+            try { res = await importWithDuplicateRetry(mapped.orders, (orders) => api.importLegacyOrders({ workspaceId: wsId, orders })); }
+            catch (ex) { failure = ex; res = { notes: [], ...(ex.partial || { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] }) }; }
+          }
+          let shopNote = null, shopWarn = [], refill = false;
           if (!failure && Object.keys(mapped.settings).length) {
             try {
-              const cfg = await api.getSettings(); const add = {};
-              for (const k of ['shop_name', 'shop_phone', 'deposit_policy']) if (!cfg[k] && mapped.settings[k]) add[k] = mapped.settings[k];
-              if (!cfg.bank_number && mapped.settings.bank_number) for (const k of ['bank_id', 'bank_number', 'bank_owner']) if (mapped.settings[k]) add[k] = mapped.settings[k];
-              if (Object.keys(add).length) { await api.saveSettings({ workspaceId: wsId, settings: add }); shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; }
+              sameShop();
+              const cfg = await api.getSettings(); sameShop();
+              const cand = {};
+              for (const k of ['shop_name', 'shop_phone', 'deposit_policy']) if (!cfg[k] && mapped.settings[k]) cand[k] = mapped.settings[k];
+              if (!cfg.bank_number) for (const k of ['bank_id', 'bank_number', 'bank_owner']) if (mapped.settings[k]) cand[k] = mapped.settings[k];
+              const v = validateShopFill(cand, Object.keys(BANK_BINS));
+              shopWarn = v.warnings;
+              if (Object.keys(v.fill).length) {
+                await api.saveSettings({ workspaceId: wsId, settings: v.fill });
+                if (v.fill.shop_name) { S.ws = { ...S.ws, shopName: v.fill.shop_name }; setShopName(v.fill.shop_name); }
+                shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = true;
+              }
             } catch { shopNote = 'Chưa bổ sung được thông tin shop từ app cũ, bạn có thể nhập tay ở phần trên.'; }
           }
           const reasons = (res.skipped_reasons || []).filter((r) => r.reason !== 'ALREADY_IMPORTED');
-          const parts = [{ text: importSummary(res, { failed: !!failure, total: mapped.orders.length }), cls: failure ? 'err' : 'ok' }];
-          if (failure) parts.push({ text: errText(failure), cls: 'err' });
+          const parts = [{ text: importSummary(res, { failed: !!failure, total: mapped.orders.length, imageFailed: imgFailed.length }), cls: failure ? 'err' : 'ok' }];
+          // the api already appends "(đã nhập x/y đơn trước khi lỗi)"; the summary above says it once
+          if (failure) parts.push({ text: errText(failure).replace(/\s*\(đã nhập[^)]*\)\s*$/, ''), cls: 'err' });
           if (shopNote) parts.push({ text: shopNote, cls: 'muted small' });
-          parts.push({ title: 'Đơn chưa chuyển được', list: reasons.map(skippedReasonText) });
-          parts.push({ title: 'Đã điều chỉnh khi chuyển', list: [...mapped.warnings, ...imgWarn, ...(res.warnings || []).map(serverWarningText)] });
+          parts.push({ title: 'Đơn chưa chuyển được', list: [...reasons.map(skippedReasonText), ...imgFailed.map(imageFailureText)] });
+          parts.push({ title: 'Đã điều chỉnh khi chuyển', list: [...mapped.warnings, ...imgWarn, ...(res.notes || []), ...shopWarn, ...(res.warnings || []).map(serverWarningText)] });
           showImport(parts);
+          if (refill && $('form-settings')) await renderSettings(S.nav); // form shows the imported values, so "Lưu cài đặt" cannot wipe them
           toast(failure ? 'Chuyển đơn bị gián đoạn, xem chi tiết bên dưới.' : `Đã chuyển ${res.inserted} đơn.`, failure ? 'error' : 'ok');
         } catch (ex) {
           showImport([{ text: errText(ex), cls: 'err' }]);
@@ -1133,7 +1152,7 @@
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
         if (!f) return;
-        if (f.size > 100 * 1024 * 1024) { showImport([{ text: 'File quá lớn (trên 100 MB). Hãy chọn file sao lưu của app cũ.', cls: 'err' }]); return; }
+        if (f.size > 20 * 1024 * 1024) { showImport([{ text: 'File quá lớn (trên 20 MB). Hãy chọn đúng file sao lưu (.json) của app cũ.', cls: 'err' }]); return; }
         let text = '';
         try { text = await f.text(); } catch { showImport([{ text: 'Không đọc được file này.', cls: 'err' }]); return; }
         runImport(parseLegacyText(text));

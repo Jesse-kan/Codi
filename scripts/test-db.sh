@@ -52,4 +52,6 @@ load "$ROOT/supabase/schema/existing.sql"
 shopt -s nullglob
 for f in "$ROOT"/supabase/migrations/*.sql; do load "$f"; done
 for f in "$ROOT"/supabase/tests/*.test.sql; do load "$f"; done
+CONC_PSQL="${RUN[*]} $PGBIN/psql -X -q -h $PGDIR -U postgres -d $DB" \
+  bash "$ROOT/supabase/tests/concurrency.sh"
 echo "OK: all SQL tests passed"

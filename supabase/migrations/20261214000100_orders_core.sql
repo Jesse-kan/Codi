@@ -215,9 +215,11 @@ begin
      and new.role = 'owner' and new.workspace_id = old.workspace_id and new.user_id = old.user_id then
     return new;
   end if;
-  -- whole-workspace cascade: the workspace row is already gone, allow removing its members
-  if tg_op = 'DELETE'
-     and not exists (select 1 from public.studio_workspaces w where w.id = old.workspace_id) then
+  -- Serialize owner removals per workspace so two concurrent transactions cannot each
+  -- see "another owner exists" and both commit. Locks OLD.workspace_id (also when an UPDATE moves it).
+  -- If the workspace row is already gone (whole-workspace cascade) nothing is locked: allow the delete.
+  perform 1 from public.studio_workspaces w where w.id = old.workspace_id for update;
+  if tg_op = 'DELETE' and not found then
     return old;
   end if;
   if not exists (

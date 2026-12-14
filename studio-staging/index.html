@@ -585,11 +585,12 @@ window.CODI_CLOUD = {
   <script>
 (() => {
   const config = window.CODI_CLOUD;
-  // Active shop chosen on the orders page wins; CODI_CLOUD.workspaceId is only the fallback.
+  // The stored active shop is honoured only when it is the shop this page is configured for
+  // (studio-api serves a single workspace); anything else falls back to CODI_CLOUD.workspaceId.
   const workspaceId = () => {
     let stored = null;
     try { stored = localStorage.getItem("codi_active_workspace"); } catch { /* blocked storage */ }
-    return stored || config.workspaceId;
+    return stored && stored === config.workspaceId ? stored : config.workspaceId;
   };
   if (!config?.url || !config.publishableKey || !workspaceId()) return;
 

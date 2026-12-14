@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { handleOrdersSync, PAGE_CAP } from "./orders_sync.ts";
+import { collectPages, handleOrdersSync, PAGE_CAP } from "./orders_sync.ts";
 import type { SyncDeps } from "./orders_sync.ts";
 import type { OrderRow } from "./orders_sheet.ts";
 
@@ -20,7 +20,7 @@ function fake(all: O[], opts: { emailFail?: boolean } = {}) {
       return all
         .filter((o) => o.workspace_id === workspaceId && (since === null || (o.updated_at as string) > since))
         .sort((a, b) => ((a.updated_at as string) + (a.id as string)).localeCompare((b.updated_at as string) + (b.id as string)))
-        .slice(0, limit) as unknown as OrderRow[];
+        .slice(0, Math.min(limit, 1000)) as unknown as OrderRow[];
     },
     async fetchChildren(ids) {
       calls.childChunks.push(ids.length);
@@ -117,12 +117,12 @@ Deno.test("cap: exactly cap rows is not hasMore; whole page one group returns th
   assertEquals(r2.hasMore, true);
 });
 
-Deno.test("children fetched in chunks of 200; emails batched by distinct updater; failure -> ''", async () => {
+Deno.test("children fetched in chunks of 50; emails batched by distinct updater; failure -> ''", async () => {
   const all: O[] = [];
   for (let i = 0; i < 450; i++) all.push(mkOrder(i, `2026-12-14T00:00:00.${String(i).padStart(6, "0")}+00:00`));
   const f = fake(all);
   const b = await (await run(req({ workspace_id: WS, since: null }), f.deps)).json();
-  assertEquals(f.calls.childChunks, [200, 200, 50]);
+  assertEquals(f.calls.childChunks, [50, 50, 50, 50, 50, 50, 50, 50, 50]);
   assertEquals(f.calls.emails.length, 1);
   assertEquals([...f.calls.emails[0]].sort(), ["u1", "u2"]);
   assertEquals(b.rows.length, 450);
@@ -137,4 +137,40 @@ Deno.test("response never contains customer_token", async () => {
   const o = { ...mkOrder(1, "2026-12-14T00:00:00+00:00"), customer_token: "SECRETTOKEN" };
   const text = await (await run(req({ workspace_id: WS, since: null }), fake([o]).deps)).text();
   assertEquals(text.includes("SECRETTOKEN"), false);
+});
+
+Deno.test("1200 changed orders are delivered completely across calls (no loss, no duplicates)", async () => {
+  const all: O[] = [];
+  for (let i = 0; i < 1200; i++) all.push(mkOrder(i, new Date(Date.UTC(2026, 11, 14) + i * 1000).toISOString()));
+  const { deps } = fake(all);
+  const seen: string[] = [];
+  let since: string | null = null;
+  for (let n = 0; n < 10; n++) {
+    const b: { rows: Record<string, string>[]; cursor: string; hasMore: boolean } =
+      await (await run(req({ workspace_id: WS, since }), deps)).json();
+    seen.push(...b.rows.map((r) => r["Mã đơn"]));
+    since = b.cursor;
+    if (!b.hasMore) break;
+  }
+  assertEquals(seen.length, 1200);
+  assertEquals(new Set(seen).size, 1200);
+});
+
+Deno.test("clamp guard: a full max_rows response fails with 500 instead of advancing the cursor", async () => {
+  const all: O[] = [];
+  for (let i = 0; i < 1000; i++) all.push(mkOrder(i, new Date(Date.UTC(2026, 11, 14) + i * 1000).toISOString()));
+  const { deps } = fake(all);
+  deps.fetchOrders = async () => all as unknown as OrderRow[]; // server ignored our limit
+  assertEquals((await run(req({ workspace_id: WS, since: null }), deps)).status, 500);
+});
+
+Deno.test("collectPages reads every page of a clamped, range-paged query", async () => {
+  const rows = Array.from({ length: 2500 }, (_, i) => i);
+  const calls: number[] = [];
+  const got = await collectPages(async (from, to) => { calls.push(from); return rows.slice(from, Math.min(to + 1, from + 1000)); });
+  assertEquals(got, rows);
+  assertEquals(calls, [0, 1000, 2000]);
+  assertEquals((await collectPages(async () => [])).length, 0);
+  const exact = await collectPages(async (from) => (from === 0 ? rows.slice(0, 1000) : []));
+  assertEquals(exact.length, 1000);
 });

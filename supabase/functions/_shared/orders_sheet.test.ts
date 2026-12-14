@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { formatVnDateTime, mapOrderRow, SHEET_HEADERS } from "./orders_sheet.ts";
+import { formatVnDateTime, mapOrderRow, safeText, SHEET_HEADERS } from "./orders_sheet.ts";
 
 Deno.test("headers: exact 18 Codi_Orders columns in order, plus 2", () => {
   assertEquals(SHEET_HEADERS, [
@@ -93,4 +93,25 @@ Deno.test("mapOrderRow: pending order with odd/missing fields uses safe defaults
   assertEquals(r["Ngày tạo"], "");
   assertEquals(r["Lợi nhuận"], 0);
   assertEquals(r["Người cập nhật cuối"], "");
+});
+
+Deno.test("formula injection: free text gets a leading quote, ids/numbers/dates untouched", () => {
+  assertEquals(safeText("=HYPERLINK(1)"), "'=HYPERLINK(1)");
+  assertEquals(safeText("  +1"), "'  +1");
+  assertEquals(safeText("-2"), "'-2");
+  assertEquals(safeText("@x"), "'@x");
+  assertEquals(safeText("\tfoo"), "'\tfoo");
+  assertEquals(safeText("\rfoo"), "'\rfoo");
+  assertEquals(safeText("An = B"), "An = B");
+  const r = mapOrderRow(
+    { ...order, order_code: "CD-001", customer_name: "=cmd", notes: "+x" },
+    [{ position: 0, name: "=SUM(A1)", qty: 1 }], [{ leg: "cn", code: "-9" }], [], "@evil.vn",
+  );
+  assertEquals(r["Khách hàng"], "'=cmd");
+  assertEquals(r["Ghi chú"], "'+x");
+  assertEquals(r["Danh sách sản phẩm"], "'=SUM(A1) x1");
+  assertEquals(r["Mã vận đơn"], "'-9");
+  assertEquals(r["Người cập nhật cuối"], "'@evil.vn");
+  assertEquals(r["Mã đơn"], "CD-001");
+  assertEquals(r["Ngày tạo"], "2026-12-15 00:30");
 });

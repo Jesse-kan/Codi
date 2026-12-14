@@ -3,8 +3,20 @@ import { safeEqual } from "./auth.ts";
 import { mapOrderRow } from "./orders_sheet.ts";
 import type { ItemRow, OrderRow, PaymentRow, TrackingRow } from "./orders_sheet.ts";
 
-export const PAGE_CAP = 2000;
-export const CHILD_CHUNK = 200;
+// PostgREST max_rows is 1000 and silently clamps larger limits, so every query stays below it.
+export const PAGE_CAP = 500;
+export const CHILD_CHUNK = 50;
+export const PG_MAX_ROWS = 1000;
+
+// Reads every row of a range-paged query (pages of PG_MAX_ROWS) so no child row is ever clamped away.
+export async function collectPages<T>(getPage: (from: number, to: number) => Promise<T[]>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0;; from += PG_MAX_ROWS) {
+    const page = await getPage(from, from + PG_MAX_ROWS - 1);
+    out.push(...page);
+    if (page.length < PG_MAX_ROWS) return out;
+  }
+}
 const EPOCH = "1970-01-01T00:00:00.000Z";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,13 +58,19 @@ export async function handleOrdersSync(req: Request, deps: SyncDeps, expectedKey
 
   try {
     const fetched = await deps.fetchOrders({ workspaceId: ws, since: sinceIn, limit: PAGE_CAP + 1 });
+    // A full max_rows response means the server clamped us: refuse rather than advance the cursor past lost rows.
+    if (fetched.length >= PG_MAX_ROWS) {
+      console.error("orders_sync_clamped");
+      throw new Error("clamped");
+    }
     let page = fetched.slice(0, PAGE_CAP);
     let hasMore = fetched.length > PAGE_CAP;
     if (hasMore) {
       // Never split a group of equal updated_at across the cap: drop the trailing group that continues past it.
       const boundary = fetched[PAGE_CAP].updated_at;
       const trimmed = page.filter((o) => o.updated_at !== boundary);
-      if (trimmed.length > 0) page = trimmed; // else the whole page is one group: return it as is
+      if (trimmed.length > 0) page = trimmed;
+      else console.error("orders_sync_group_overflow"); // whole page is one group: returned as is
     }
 
     const ids = page.map((o) => o.id);

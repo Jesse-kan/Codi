@@ -31,6 +31,12 @@ export interface TrackingRow { leg: string; code?: Nul<string> }
 export interface PaymentRow { kind: string; amount: number | string }
 export type SheetRow = Record<(typeof SHEET_HEADERS)[number], string | number>;
 
+// Spreadsheet formula injection guard: a leading = + - @ (or tab/CR) would be evaluated, so prefix a quote.
+export function safeText(v: Nul<string>): string {
+  const t = v ?? "";
+  return /^[\t\r]/.test(t) || /^\s*[=+\-@]/.test(t) ? `'${t}` : t;
+}
+
 const num = (v: unknown) => Number(v) || 0;
 
 // 'YYYY-MM-DD HH:mm' in Asia/Ho_Chi_Minh (fixed UTC+7, no DST). '' for missing/invalid input.
@@ -62,11 +68,11 @@ export function mapOrderRow(
   return {
     "Mã đơn": o.order_code ?? "",
     "Ngày tạo": formatVnDateTime(o.created_at),
-    "Khách hàng": o.customer_name || "Khách lẻ",
+    "Khách hàng": safeText(o.customer_name) || "Khách lẻ",
     "SĐT": o.customer_phone ?? "",
     "Tiền tệ": o.currency || "VND",
     "Tỷ giá": num(o.exchange_rate) || 1,
-    "Danh sách sản phẩm": detail,
+    "Danh sách sản phẩm": safeText(detail),
     "Số lượng món": sorted.length,
     "Tổng tiền hàng": sale,
     "Tỷ lệ cọc %": pct,
@@ -77,8 +83,8 @@ export function mapOrderRow(
     "Trạng thái": STATUS_LABELS[o.status ?? ""] ?? "Chờ cọc",
     "Tiến độ": TRACKING_LABELS[step] ? `Bước ${step}/4: ${TRACKING_LABELS[step]}` : "Chưa bắt đầu",
     "Nội dung CK": transferNote(o.order_code ?? "", o.customer_name ?? "", "COC"),
-    "Ghi chú": o.notes ?? "",
-    "Mã vận đơn": codes,
-    "Người cập nhật cuối": updaterEmail ?? "",
+    "Ghi chú": safeText(o.notes),
+    "Mã vận đơn": safeText(codes),
+    "Người cập nhật cuối": safeText(updaterEmail),
   };
 }

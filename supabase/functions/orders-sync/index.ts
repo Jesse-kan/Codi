@@ -1,6 +1,10 @@
 // n8n pulls changed orders for the Google Sheets mirror. Deployed with --no-verify-jwt; guarded by header x-sync-key.
+// CALLER CONTRACT: updated_at is assigned mid-transaction but rows become visible at commit, so a slower
+// transaction can commit with an updated_at older than a cursor already issued. n8n MUST call with
+// since = cursor minus 120 seconds (upserts are idempotent on "Mã đơn"). `gt` semantics stay strict so a repeat
+// call with the returned cursor returns []. PostgREST max_rows = 1000: every query here stays below it or is range-paged.
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
-import { handleOrdersSync } from "../_shared/orders_sync.ts";
+import { collectPages, handleOrdersSync } from "../_shared/orders_sync.ts";
 import type { SyncDeps } from "../_shared/orders_sync.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", {
@@ -22,13 +26,18 @@ const deps: SyncDeps = {
     return r.data;
   },
   async fetchChildren(ids) {
-    const [i, t, p] = await Promise.all([
-      db.from("order_items").select(ITEM_COLS).in("order_id", ids),
-      db.from("order_tracking").select(TRACK_COLS).in("order_id", ids),
-      db.from("order_payments").select(PAY_COLS).in("order_id", ids),
+    // Paged by range on a unique key so a chunk with >1000 child rows is never silently truncated.
+    const all = async (table: string, cols: string) =>
+      await collectPages(async (from, to) => {
+        const r = await db.from(table).select(cols).in("order_id", ids).order("id", { ascending: true }).range(from, to);
+        if (r.error) throw new Error("db");
+        return r.data as unknown as Record<string, unknown>[];
+      });
+    const [items, tracking, payments] = await Promise.all([
+      all("order_items", ITEM_COLS), all("order_tracking", TRACK_COLS), all("order_payments", PAY_COLS),
     ]);
-    if (i.error || t.error || p.error) throw new Error("db");
-    return { items: i.data, tracking: t.data, payments: p.data };
+    // deno-lint-ignore no-explicit-any
+    return { items, tracking, payments } as any;
   },
   async fetchEmails(ids) {
     const out: Record<string, string> = {};

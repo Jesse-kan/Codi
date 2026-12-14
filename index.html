@@ -895,8 +895,6 @@
     #auth-gate button { width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: #0f172a; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
     #auth-gate button:disabled { opacity: .6; cursor: wait; }
     #auth-status { font-size: 13px; margin-top: 10px; min-height: 18px; }
-    #auth-signout { position: fixed; right: 10px; bottom: 10px; z-index: 50; width: auto; padding: 6px 10px; font-size: 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #475569; cursor: pointer; display: none; }
-    body.auth-in #auth-signout { display: block; }
   </style>
 </head>
 <body class="auth-locked">
@@ -910,7 +908,6 @@
       <div id="auth-status" role="status"></div>
     </form>
   </div>
-  <button id="auth-signout" type="button">Đăng xuất</button>
   <!-- ==================== HEADER ==================== -->
   <header class="app-header">
     <div class="header-inner">
@@ -1143,6 +1140,11 @@
 
     <!-- ==================== TAB 4: CÀI ĐẶT ==================== -->
     <section id="screen-settings" class="screen">
+      <div class="card stack" id="account-card">
+        <h3 class="card-title" style="font-size:15px;border-bottom:1px solid var(--border);padding-bottom:8px;">Tài khoản</h3>
+        <p style="font-size:13px;color:var(--text-muted);">Đang đăng nhập: <strong id="account-email">...</strong></p>
+        <button type="button" class="btn btn-primary" id="auth-signout">Đăng xuất</button>
+      </div>
       <form id="settings-form" class="stack">
         <div class="card stack">
           <h3 class="card-title" style="font-size:15px;border-bottom:1px solid var(--border);padding-bottom:8px;">1. Thông tin Shop &amp; Ngân hàng VietQR</h3>
@@ -1479,14 +1481,15 @@
     const cfg = window.CODI_CLOUD;
     const $ = (id) => document.getElementById(id);
     const status = (text, ok) => { const el = $('auth-status'); el.textContent = text; el.style.color = ok ? '#15803d' : '#b91c1c'; };
+    const setEmail = (session) => { const el = $('account-email'); if (el) el.textContent = session?.user?.email || ''; };
     const unlock = () => { document.body.classList.remove('auth-locked'); document.body.classList.add('auth-in'); };
     const lock = () => { document.body.classList.add('auth-locked'); document.body.classList.remove('auth-in'); };
     try {
       const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.95.3');
       const client = createClient(cfg.url, cfg.publishableKey);
       const { data } = await client.auth.getSession();
-      if (data.session) unlock();
-      client.auth.onAuthStateChange((event, session) => { session ? unlock() : lock(); });
+      if (data.session) { setEmail(data.session); unlock(); }
+      client.auth.onAuthStateChange((event, session) => { if (session) { setEmail(session); unlock(); } else lock(); });
       $('auth-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = $('auth-submit'); btn.disabled = true; status('');

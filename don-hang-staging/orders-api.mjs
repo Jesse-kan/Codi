@@ -63,6 +63,7 @@ const MESSAGES = {
   INVALID_AMOUNT: 'Số tiền không hợp lệ.',
   INVALID_STEP: 'Bước theo dõi không hợp lệ.',
   INVALID_DEPOSIT_PCT: 'Tỷ lệ cọc phải từ 50% đến 100%.',
+  INVALID_IMAGE_PATH: 'Đường dẫn ảnh không hợp lệ.',
   INVALID_PAYLOAD: 'Dữ liệu gửi lên không hợp lệ.',
   REPORT_NOT_OPEN: 'Báo chuyển khoản này đã được xử lý.',
   NO_WORKSPACE: 'Chưa chọn cửa hàng.',

@@ -97,6 +97,13 @@ test('setActiveWorkspace stores id', async () => {
   assert.equal(s.getItem('codi_active_workspace'), WS2);
 });
 
+test('INVALID_IMAGE_PATH -> Vietnamese message', async () => {
+  const c = fakeClient({ rpc: { confirm_deposit: { data: null, error: { message: 'INVALID_IMAGE_PATH' } } } });
+  await assert.rejects(api(c).confirmDeposit({ orderId: 'o1', amount: 1, expectedVersion: 2 }), (e) => {
+    assert.equal(e.code, 'INVALID_IMAGE_PATH'); assert.match(e.message, /ảnh/); return true;
+  });
+});
+
 test('VERSION_CONFLICT -> ConflictError with by/at from details JSON', async () => {
   const c = fakeClient({ rpc: { confirm_deposit: { data: null, error: { message: 'VERSION_CONFLICT', details: '{"by":"a@x.vn","at":"2026-12-14T10:00:00Z"}' } } } });
   await assert.rejects(api(c).confirmDeposit({ orderId: 'o1', amount: 1, expectedVersion: 2 }), (e) => {

@@ -1515,10 +1515,10 @@
           const u = new URL(location.href); u.search = ''; u.hash = '';
           const { data: d, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: u.href } });
           if (error) status(/registered|already/i.test(error.message) ? 'Email này đã có tài khoản. Hãy đăng nhập.' : 'Không đăng ký được: ' + error.message, false);
-          else if (!d.session) status('Đã đăng ký. Kiểm tra email để xác nhận, rồi quay lại đăng nhập.', true);
+          else if (!d.session) { status('Đã đăng ký. Hãy vào email, bấm link xác minh, rồi quay lại đăng nhập.', true); }
         } else {
           const { error } = await client.auth.signInWithPassword({ email, password });
-          if (error) status('Email hoặc mật khẩu chưa đúng.', false);
+          if (error) status(/not confirmed/i.test(error.message) ? 'Email chưa được xác minh. Hãy vào email, bấm link xác minh rồi đăng nhập lại.' : 'Email hoặc mật khẩu chưa đúng.', false);
         }
         btn.disabled = false;
       });

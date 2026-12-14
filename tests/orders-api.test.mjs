@@ -381,3 +381,48 @@ test('importLegacyOrders: failing chunk throws OrdersApiError with partial total
   });
   assert.equal(n, 2);
 });
+
+// ---- Task 8b-1 additive reads used by the owner shell
+const WS_ONE = { rpc: { my_workspaces: { data: [{ workspace_id: WS1, shop_name: 'Shop A' }], error: null } } };
+
+test('listOpenReports: open reports of the active shop with their order', async () => {
+  const rows = [{ id: 'r1', kind: 'deposit', amount: 5, status: 'open', created_at: 'x', order_id: 'o1', orders: { id: 'o1', order_code: 'A', customer_name: 'B', version: 2 } }];
+  const c = fakeClient({ ...WS_ONE, tables: { payment_reports: { data: rows, error: null } } });
+  const out = await api(c).listOpenReports();
+  assert.equal(out[0].order.order_code, 'A');
+  assert.equal(out[0].orders, undefined);
+  const calls = c.log.find((l) => l.table === 'payment_reports').calls;
+  assert.ok(calls.some(([m, a, b]) => m === 'eq' && a === 'status' && b === 'open'));
+  assert.ok(calls.some(([m, a, b]) => m === 'eq' && a === 'orders.workspace_id' && b === WS1));
+});
+
+test('getSettings / getFxData: read shop_settings, fx_rates, fx_overrides for the active shop', async () => {
+  const c = fakeClient({ ...WS_ONE, tables: {
+    shop_settings: { data: { shop_name: 'S', default_deposit_pct: 60 }, error: null },
+    fx_rates: { data: [{ code: 'CNY', vnd_per_unit: 3600 }], error: null },
+    fx_overrides: { data: [{ code: 'CNY', vnd_per_unit: 3650 }], error: null },
+  } });
+  const a = api(c);
+  assert.equal((await a.getSettings()).default_deposit_pct, 60);
+  const fx = await a.getFxData();
+  assert.deepEqual(fx.rates, { CNY: 3600 });
+  assert.deepEqual(fx.overrides, { CNY: 3650 });
+});
+
+test('getSettings: no row yet -> empty object', async () => {
+  const c = fakeClient({ ...WS_ONE, tables: { shop_settings: { data: null, error: null } } });
+  assert.deepEqual(await api(c).getSettings(), {});
+});
+
+test('latestActivity: newest entry per order id', async () => {
+  const rows = [
+    { order_id: 'o1', action: 'edited', at: '2026-12-14T10:00:00Z', actor_label: 'A' },
+    { order_id: 'o1', action: 'created', at: '2026-12-14T09:00:00Z', actor_label: 'A' },
+    { order_id: 'o2', action: 'created', at: '2026-12-14T08:00:00Z', actor_label: 'B' },
+  ];
+  const c = fakeClient({ ...WS_ONE, tables: { order_activity: { data: rows, error: null } } });
+  const m = await api(c).latestActivity(['o1', 'o2']);
+  assert.equal(m.o1.action, 'edited');
+  assert.equal(m.o2.actor_label, 'B');
+  assert.deepEqual(await api(fakeClient(WS_ONE)).latestActivity([]), {});
+});

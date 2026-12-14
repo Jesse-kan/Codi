@@ -272,6 +272,44 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     return { reportsOpen, toOrder, postsPending: posts };
   }
 
+  // ---- additive reads for the owner shell (Task 8b-1): all covered by owner-read RLS policies
+  // Open payment reports of the active shop, each with its order ({id, order_code, customer_name, version}).
+  async function listOpenReports() {
+    const w = await requireWorkspace();
+    const c = await getClient();
+    const { data } = await query(c.from('payment_reports')
+      .select(`${REPORT_COLUMNS},order_id,orders!inner(id,order_code,customer_name,version,workspace_id)`)
+      .eq('status', 'open').eq('orders.workspace_id', w.id)
+      .order('created_at', { ascending: true }));
+    return (data ?? []).map(({ orders, ...r }) => ({ ...r, order: orders ?? null }));
+  }
+  async function getSettings() {
+    const w = await requireWorkspace();
+    const { data } = await query((await getClient()).from('shop_settings').select('*').eq('workspace_id', w.id).maybeSingle());
+    return data ?? {};
+  }
+  // fx_rates is readable by any signed-in user; overrides are per shop. Both as {CODE: vndPerUnit}.
+  async function getFxData() {
+    const w = await requireWorkspace();
+    const c = await getClient();
+    const [r, o] = await Promise.all([
+      query(c.from('fx_rates').select('code,vnd_per_unit')),
+      query(c.from('fx_overrides').select('code,vnd_per_unit').eq('workspace_id', w.id)),
+    ]);
+    const map = (rows) => Object.fromEntries((rows ?? []).map((x) => [x.code, Number(x.vnd_per_unit)]));
+    return { rates: map(r.data), overrides: map(o.data) };
+  }
+  // Newest activity row per order id: {orderId: row}.
+  async function latestActivity(orderIds) {
+    const ids = [...new Set((orderIds ?? []).filter(Boolean))];
+    if (!ids.length) return {};
+    const { data } = await query((await getClient()).from('order_activity').select(ACTIVITY_COLUMNS)
+      .in('order_id', ids).order('at', { ascending: false }).limit(Math.min(1000, ids.length * 10)));
+    const out = {};
+    for (const a of data ?? []) if (!out[a.order_id]) out[a.order_id] = a;
+    return out;
+  }
+
   // ---- writes (one wrapper per RPC)
   const saveOrder = ({ workspaceId, order, expectedVersion = null }) =>
     rpc('save_order', { p_workspace: workspaceId, p_order: order, p_expected_version: expectedVersion ?? null });
@@ -361,6 +399,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   return {
     signIn, session, signOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
     listOrders, getOrder, todayCounts, subscribe, telegramTest,
+    listOpenReports, getSettings, getFxData, latestActivity,
     saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
     rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders,
     customerLinkUrl: (token, base) => customerLinkUrl(token, base, here()),
@@ -373,6 +412,7 @@ const defaultApi = createOrdersApi();
 export const {
   signIn, session, signOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
   listOrders, getOrder, todayCounts, subscribe, telegramTest,
+  listOpenReports, getSettings, getFxData, latestActivity,
   saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
   rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders,
 } = defaultApi;

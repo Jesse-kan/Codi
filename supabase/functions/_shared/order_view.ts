@@ -32,9 +32,15 @@ export interface Deps {
   db: {
     findOrderByToken(token: string): Promise<{ order: Row; settings: Row | null } | null>;
     loadChildren(orderId: string): Promise<{ items: Row[]; tracking: Row[]; payments: Row[]; openReports: Row[] }>;
-    /** true only when a row was actually inserted (on conflict do nothing). */
+    /**
+     * Calls the locked RPC customer_report_transfer; true only when a row was actually inserted.
+     * Throws Error(message = SQL code): PAYMENT_EXISTS, ORDER_NOT_OPEN, NOT_FOUND, ...
+     */
     insertOpenReport(r: { orderId: string; kind: Kind; amount: number }): Promise<boolean>;
-    /** Updates deposit_pct, bumps version, sets updated_at, writes order_activity; returns the updated order row. */
+    /**
+     * Calls the locked RPC customer_choose_deposit; returns the current order row (unchanged row for a same-pct no-op).
+     * Throws Error(message = SQL code): INVALID_PCT, DEPOSIT_EXISTS, DEPOSIT_REPORT_OPEN, ORDER_NOT_OPEN, NOT_FOUND.
+     */
     setDepositPct(orderId: string, pct: number): Promise<Row>;
     signImageUrls(paths: string[]): Promise<Record<string, string>>;
   };
@@ -107,6 +113,8 @@ export function toCustomerView(
   };
 }
 
+const CLOSED_MESSAGE = "Đơn này đã đóng, không thể thay đổi";
+const errCode = (e: unknown) => (e instanceof Error ? e.message : "");
 const notFound = (): Result => ({ status: 404, body: { message: NOT_FOUND_MESSAGE } });
 const bad = (): Result => ({ status: 400, body: { message: "Yêu cầu không hợp lệ" } });
 
@@ -142,11 +150,19 @@ export async function handleOrderLink(
     if (typeof pct !== "number" || !Number.isInteger(pct) || pct < 50 || pct > 100) {
       return { status: 400, body: { message: "Mức cọc không hợp lệ" } };
     }
-    const ch = await deps.db.loadChildren(order.id);
-    if (order.status !== "pending" || ch.payments.some((p) => p.kind === "deposit")) {
-      return { status: 409, body: { message: "Shop đã nhận cọc, không đổi được mức cọc" } };
+    let updated: Row;
+    try {
+      updated = await deps.db.setDepositPct(order.id, pct);
+    } catch (e) {
+      const m = errCode(e);
+      if (m === "DEPOSIT_EXISTS") return { status: 409, body: { message: "Shop đã nhận cọc, không đổi được mức cọc" } };
+      if (m === "DEPOSIT_REPORT_OPEN") {
+        return { status: 409, body: { message: "Bạn đã báo chuyển khoản, nhờ shop xác nhận trước khi đổi mức cọc" } };
+      }
+      if (m === "ORDER_NOT_OPEN") return { status: 409, body: { message: CLOSED_MESSAGE } };
+      if (m === "INVALID_PCT") return { status: 400, body: { message: "Mức cọc không hợp lệ" } };
+      throw e;
     }
-    const updated = await deps.db.setDepositPct(order.id, pct);
     return { status: 200, body: (await buildView(deps, updated, settings)).view };
   }
 
@@ -154,7 +170,20 @@ export async function handleOrderLink(
   const before = await buildView(deps, order, settings);
   const { dueKind, due } = before.view;
   if (!dueKind) return { status: 409, body: { message: "Đơn này chưa cần thanh toán" } };
-  const inserted = await deps.db.insertOpenReport({ orderId: order.id, kind: dueKind, amount: due });
+  let inserted: boolean;
+  try {
+    inserted = await deps.db.insertOpenReport({ orderId: order.id, kind: dueKind, amount: due });
+  } catch (e) {
+    const m = errCode(e);
+    if (m === "ORDER_NOT_OPEN") return { status: 409, body: { message: CLOSED_MESSAGE } };
+    if (m === "PAYMENT_EXISTS") {
+      // owner confirmed in the meantime: show the fresh state, no report, no Telegram
+      const fresh = await deps.db.findOrderByToken(token);
+      if (!fresh) return notFound();
+      return { status: 200, body: (await buildView(deps, fresh.order, fresh.settings)).view };
+    }
+    throw e;
+  }
   if (inserted) {
     const chatId = settings?.telegram_chat_id;
     if (typeof chatId === "string" && chatId.trim() !== "") {

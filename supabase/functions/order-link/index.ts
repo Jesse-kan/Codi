@@ -8,15 +8,23 @@ const db = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABA
 });
 const BUCKET = "studio-images";
 
+// Only what the customer view needs: no profit, notes, customer_phone, exchange_rate, bank_owner.
+const ORDER_COLS = "id,workspace_id,order_code,customer_name,policy,sale_price,deposit_pct,vn_ship,status,tracking_step,version";
+const SETTINGS_COLS = "workspace_id,shop_name,bank_id,bank_number,deposit_policy,default_deposit_pct,telegram_chat_id";
+
+const CODES = ["INVALID_PCT", "DEPOSIT_EXISTS", "DEPOSIT_REPORT_OPEN", "ORDER_NOT_OPEN", "PAYMENT_EXISTS", "NOT_FOUND"];
+// Map a Postgres error message to one of our known codes; anything else becomes a generic failure.
+const codeOf = (m: string) => CODES.find((c) => m.includes(c)) ?? "db";
+
 function fail(): never { throw new Error("db"); }
 
 const deps: Deps = {
   db: {
     async findOrderByToken(token) {
-      const o = await db.from("orders").select("*").eq("customer_token", token).maybeSingle();
+      const o = await db.from("orders").select(ORDER_COLS).eq("customer_token", token).maybeSingle();
       if (o.error) fail();
       if (!o.data) return null;
-      const s = await db.from("shop_settings").select("*").eq("workspace_id", o.data.workspace_id).maybeSingle();
+      const s = await db.from("shop_settings").select(SETTINGS_COLS).eq("workspace_id", o.data.workspace_id).maybeSingle();
       if (s.error) fail();
       return { order: o.data, settings: s.data };
     },
@@ -31,25 +39,16 @@ const deps: Deps = {
       return { items: items.data, tracking: tracking.data, payments: payments.data, openReports: reports.data };
     },
     async insertOpenReport({ orderId, kind, amount }) {
-      // The partial unique index (one open report per order+kind) is the "on conflict do nothing":
-      // PostgREST cannot target a partial index, so a duplicate surfaces as 23505 and means "not inserted".
-      const r = await db.from("payment_reports").insert({ order_id: orderId, kind, amount, status: "open" }).select("id");
-      if (r.error) { if (r.error.code === "23505") return false; fail(); }
-      return (r.data?.length ?? 0) > 0;
+      const r = await db.rpc("customer_report_transfer", { p_order: orderId, p_kind: kind, p_amount: amount });
+      if (r.error) throw new Error(codeOf(r.error.message));
+      return r.data?.inserted === true;
     },
     async setDepositPct(orderId, pct) {
-      const cur = await db.from("orders").select("workspace_id,version").eq("id", orderId).single();
-      if (cur.error) fail();
-      const up = await db.from("orders")
-        .update({ deposit_pct: pct, version: cur.data.version + 1, updated_at: new Date().toISOString() })
-        .eq("id", orderId).eq("version", cur.data.version).select("*").single();
-      if (up.error) fail();
-      const act = await db.from("order_activity").insert({
-        workspace_id: cur.data.workspace_id, order_id: orderId, actor: null, actor_label: "Khách",
-        action: "deposit_pct_chosen", detail: { pct },
-      });
-      if (act.error) fail();
-      return up.data;
+      const r = await db.rpc("customer_choose_deposit", { p_order: orderId, p_pct: pct });
+      if (r.error) throw new Error(codeOf(r.error.message));
+      const o = await db.from("orders").select(ORDER_COLS).eq("id", orderId).single();
+      if (o.error) fail();
+      return o.data;
     },
     async signImageUrls(paths) {
       const r = await db.storage.from(BUCKET).createSignedUrls(paths, 3600);

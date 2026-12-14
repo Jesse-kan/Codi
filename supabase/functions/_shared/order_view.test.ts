@@ -22,7 +22,7 @@ const items = [{ name: "Áo", variant: "M", qty: 1, unit_price: 98765.4321, subt
 const tracking = [{ leg: "cn", code: "SF123", carrier: "SF", note: "TRACK-NOTE" }];
 
 type Row = ReturnType<typeof baseOrder>;
-function fake(opts: { orders?: Row[]; settings?: Record<string, Record<string, unknown>>; payments?: Record<string, unknown>[]; tgOk?: boolean } = {}) {
+function fake(opts: { orders?: Row[]; settings?: Record<string, Record<string, unknown>>; payments?: Record<string, unknown>[]; tgOk?: boolean; raceOwnerConfirm?: boolean } = {}) {
   const orders = opts.orders ?? [baseOrder()];
   const settings: Record<string, Record<string, unknown>> = opts.settings ?? { w1: settings1 };
   const payments = opts.payments ?? [];
@@ -44,12 +44,23 @@ function fake(opts: { orders?: Row[]; settings?: Record<string, Record<string, u
         openReports: reports.filter((r) => r.order_id === id).map((r) => ({ kind: r.kind })),
       }),
       insertOpenReport: async (r) => {
+        const o = orders.find((x) => x.id === r.orderId)!;
+        if (opts.raceOwnerConfirm) { // owner confirms between the customer's read and the RPC
+          payments.push({ order_id: o.id, kind: r.kind, amount: r.amount });
+          o.status = "deposited";
+        }
+        if (o.status === "cancelled" || o.status === "completed") throw new Error("ORDER_NOT_OPEN");
+        if (payments.some((p) => p.order_id === o.id && p.kind === r.kind)) throw new Error("PAYMENT_EXISTS");
         if (reports.some((x) => x.order_id === r.orderId && x.kind === r.kind)) return false;
         reports.push({ order_id: r.orderId, kind: r.kind, amount: r.amount });
         return true;
       },
       setDepositPct: async (id, pct) => {
         const o = orders.find((x) => x.id === id)!;
+        if (payments.some((p) => p.order_id === id && p.kind === "deposit")) throw new Error("DEPOSIT_EXISTS");
+        if (o.status !== "pending") throw new Error("ORDER_NOT_OPEN");
+        if (reports.some((r) => r.order_id === id && r.kind === "deposit")) throw new Error("DEPOSIT_REPORT_OPEN");
+        if (o.deposit_pct === pct) return o;
         o.deposit_pct = pct; o.version += 1;
         activity.push({ actor: null, actor_label: "Khách", action: "deposit_pct_chosen", detail: { pct } });
         return o;
@@ -254,4 +265,53 @@ Deno.test("choose_deposit refused once a deposit exists, or status not pending",
   assertEquals(f.orders[0].version, 1);
   const g = fake({ orders: [baseOrder({ status: "cancelled" })] });
   assertEquals((await handleOrderLink({ action: "choose_deposit", token: T1, pct: 70 }, g.deps)).status, 409);
+});
+
+Deno.test("choose_deposit with the same pct is a no-op (no version bump, no activity)", async () => {
+  const f = fake();
+  const r = await handleOrderLink({ action: "choose_deposit", token: T1, pct: 50 }, f.deps);
+  assertEquals(r.status, 200);
+  assertEquals(f.orders[0].version, 1);
+  assertEquals(f.activity.length, 0);
+});
+
+Deno.test("open deposit report blocks choose_deposit with its own message", async () => {
+  const f = fake();
+  await handleOrderLink({ action: "report_transfer", token: T1 }, f.deps);
+  const r = await handleOrderLink({ action: "choose_deposit", token: T1, pct: 80 }, f.deps);
+  assertEquals(r.status, 409);
+  assertEquals(r.body, { message: "Bạn đã báo chuyển khoản, nhờ shop xác nhận trước khi đổi mức cọc" });
+  assertEquals(f.orders[0].deposit_pct, 50);
+});
+
+Deno.test("choose_deposit on a closed order -> ORDER_NOT_OPEN message", async () => {
+  const f = fake({ orders: [baseOrder({ status: "completed" })] });
+  const r = await handleOrderLink({ action: "choose_deposit", token: T1, pct: 80 }, f.deps);
+  assertEquals([r.status, r.body], [409, { message: "Đơn này đã đóng, không thể thay đổi" }]);
+});
+
+Deno.test("report_transfer when the owner confirmed first -> 200 fresh view, no report, no telegram", async () => {
+  const f = fake({ raceOwnerConfirm: true });
+  const r = await handleOrderLink({ action: "report_transfer", token: T1 }, f.deps);
+  assertEquals(r.status, 200);
+  const v = r.body as { reportOpen: boolean; paid: { deposit: number } };
+  assertEquals(v.reportOpen, false);
+  assertEquals(v.paid.deposit, 615000);
+  assertEquals([f.reports.length, f.sent.length], [0, 0]);
+});
+
+Deno.test("report_transfer: unexpected RPC error throws (generic 500 in index), no telegram", async () => {
+  const f = fake();
+  f.deps.db.insertOpenReport = async () => { throw new Error("db"); };
+  let threw = false;
+  try { await handleOrderLink({ action: "report_transfer", token: T1 }, f.deps); } catch { threw = true; }
+  assert(threw);
+  assertEquals(f.sent.length, 0);
+});
+
+Deno.test("telegram only when the RPC reports inserted=true", async () => {
+  const f = fake();
+  f.deps.db.insertOpenReport = async () => false;
+  await handleOrderLink({ action: "report_transfer", token: T1 }, f.deps);
+  assertEquals(f.sent.length, 0);
 });

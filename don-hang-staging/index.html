@@ -126,6 +126,7 @@
     .stepbtn[aria-current="step"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
     .stepbtn[aria-current="step"] b, .stepbtn.done b { background:var(--accent); color:#fff; }
     .stepbtn:disabled { opacity:.55; cursor:not-allowed; }
+    .reslist { margin:0; padding-left:20px; font-size:13px; max-height:240px; overflow:auto; display:flex; flex-direction:column; gap:4px; overflow-wrap:anywhere; }
     .btn-danger { background:#fff; color:var(--danger); border-color:#fecaca; }
     .hist { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
     .hist li { font-size:13px; color:var(--muted); border-left:3px solid var(--line); padding-left:10px; overflow-wrap:anywhere; }
@@ -226,6 +227,9 @@
     } from './view.mjs';
     import { BANK_BINS } from '../shared/money.mjs';
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
+    import {
+      LEGACY_ORDERS_KEY, LEGACY_SETTINGS_KEY, legacyToImport, parseLegacyText, parseLegacyStorage, prepareImages, importSummary, serverWarningText, skippedReasonText,
+    } from '../shared/legacy.mjs';
     import {
       LEGS, bumpOrderCode, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
       buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText,
@@ -954,6 +958,16 @@
           </div>
         </section>
 
+        <h2 class="section">Chuyển đơn từ app cũ</h2>
+        <section class="card" id="import">
+          <p>Đưa các đơn đã lưu trong app Codi cũ lên hệ thống dùng chung. Chạy lại nhiều lần cũng không bị nhân đôi đơn.</p>
+          <button type="button" class="btn btn-primary" id="imp-local">Chuyển đơn từ máy này</button>
+          <button type="button" class="btn btn-ghost" id="imp-file-btn">Nhập file sao lưu (.json)</button>
+          <input type="file" id="imp-file" class="hidden" accept=".json,application/json" aria-label="Chọn file sao lưu .json" />
+          <p class="muted small">"Từ máy này" chỉ đọc được đơn của app cũ nếu app cũ và trang này chạy trên cùng một địa chỉ web. Nếu không, hãy bấm "Xuất sao lưu (.json)" trong app cũ rồi chọn file đó ở đây.</p>
+          <div id="imp-result" role="status" aria-live="polite" class="stack"></div>
+        </section>
+
         <h2 class="section">Thành viên</h2>
         <section class="card"><p>Thành viên: mời qua Codi Studio.</p>
           <p class="muted small">Hiện chưa có chức năng mời ngay trong trang này. Chủ shop thêm email thành viên bên Studio, người đó đăng nhập là thấy đơn của shop.</p>
@@ -1045,6 +1059,85 @@
           pick(picked);
         } catch (ex) { err.textContent = errText(ex); toast(errText(ex), 'error'); }
       }));
+      // ---- import from the old app (localStorage of this browser, or a backup .json)
+      let importing = false;
+      const impBtns = ['imp-local', 'imp-file-btn'];
+      const setImporting = (on) => { importing = on; for (const id of impBtns) { const b = $(id); if (!b) continue; b.disabled = on; if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); } };
+      function showImport(parts) {
+        const box = $('imp-result'); if (!box) return; // user left the settings screen
+        box.textContent = '';
+        for (const part of parts) {
+          if (part.text !== undefined) { const p = document.createElement('p'); p.className = part.cls || ''; p.textContent = part.text; box.appendChild(p); }
+          if (part.list && part.list.length) {
+            if (part.title) { const h = document.createElement('p'); h.className = 'small'; h.style.fontWeight = '700'; h.textContent = part.title; box.appendChild(h); }
+            const ul = document.createElement('ul'); ul.className = 'reslist';
+            const max = 100;
+            for (const t of part.list.slice(0, max)) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+            if (part.list.length > max) { const li = document.createElement('li'); li.textContent = `… và ${part.list.length - max} mục khác.`; ul.appendChild(li); }
+            box.appendChild(ul);
+          }
+        }
+      }
+      async function runImport(parsed) {
+        if (importing) return;
+        if (parsed.error) { showImport([{ text: parsed.error, cls: 'err' }]); return; }
+        if (!parsed.orders.length) { showImport([{ text: 'File không có đơn nào để chuyển.', cls: 'muted' }]); return; }
+        setImporting(true);
+        const wsId = S.ws.id;
+        let mapped, imgWarn = [];
+        try {
+          showImport([{ text: `Đang đọc ${parsed.orders.length} đơn...`, cls: 'muted' }]);
+          const fx = await api.getFxData();
+          mapped = legacyToImport(parsed.orders, parsed.settings, { autoRates: { ...fx.rates, ...fx.overrides } });
+          const hasImages = mapped.orders.some((o) => o.items.some((i) => i.image));
+          if (hasImages) {
+            const prep = await prepareImages(mapped.orders, {
+              upload: (u) => api.uploadOrderImage({ workspaceId: wsId, ...u }),
+              onProgress: (n, t) => showImport([{ text: `Đang tải ảnh sản phẩm ${n}/${t}...`, cls: 'muted' }]),
+            });
+            mapped = { ...mapped, orders: prep.orders }; imgWarn = prep.warnings;
+          }
+          showImport([{ text: `Đang chuyển ${mapped.orders.length} đơn...`, cls: 'muted' }]);
+          let res, failure = null;
+          try { res = await api.importLegacyOrders({ workspaceId: wsId, orders: mapped.orders }); }
+          catch (ex) { failure = ex; res = ex.partial || { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] }; }
+          let shopNote = null;
+          if (!failure && Object.keys(mapped.settings).length) {
+            try {
+              const cfg = await api.getSettings(); const add = {};
+              for (const k of ['shop_name', 'shop_phone', 'deposit_policy']) if (!cfg[k] && mapped.settings[k]) add[k] = mapped.settings[k];
+              if (!cfg.bank_number && mapped.settings.bank_number) for (const k of ['bank_id', 'bank_number', 'bank_owner']) if (mapped.settings[k]) add[k] = mapped.settings[k];
+              if (Object.keys(add).length) { await api.saveSettings({ workspaceId: wsId, settings: add }); shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; }
+            } catch { shopNote = 'Chưa bổ sung được thông tin shop từ app cũ, bạn có thể nhập tay ở phần trên.'; }
+          }
+          const reasons = (res.skipped_reasons || []).filter((r) => r.reason !== 'ALREADY_IMPORTED');
+          const parts = [{ text: importSummary(res, { failed: !!failure, total: mapped.orders.length }), cls: failure ? 'err' : 'ok' }];
+          if (failure) parts.push({ text: errText(failure), cls: 'err' });
+          if (shopNote) parts.push({ text: shopNote, cls: 'muted small' });
+          parts.push({ title: 'Đơn chưa chuyển được', list: reasons.map(skippedReasonText) });
+          parts.push({ title: 'Đã điều chỉnh khi chuyển', list: [...mapped.warnings, ...imgWarn, ...(res.warnings || []).map(serverWarningText)] });
+          showImport(parts);
+          toast(failure ? 'Chuyển đơn bị gián đoạn, xem chi tiết bên dưới.' : `Đã chuyển ${res.inserted} đơn.`, failure ? 'error' : 'ok');
+        } catch (ex) {
+          showImport([{ text: errText(ex), cls: 'err' }]);
+          toast(errText(ex), 'error');
+        } finally { setImporting(false); }
+      }
+      $('imp-local').addEventListener('click', () => {
+        let o = null, st = null;
+        try { o = localStorage.getItem(LEGACY_ORDERS_KEY); st = localStorage.getItem(LEGACY_SETTINGS_KEY); } catch { /* storage blocked */ }
+        runImport(parseLegacyStorage(o, st));
+      });
+      $('imp-file-btn').addEventListener('click', () => $('imp-file').click());
+      $('imp-file').addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        if (f.size > 100 * 1024 * 1024) { showImport([{ text: 'File quá lớn (trên 100 MB). Hãy chọn file sao lưu của app cũ.', cls: 'err' }]); return; }
+        let text = '';
+        try { text = await f.text(); } catch { showImport([{ text: 'Không đọc được file này.', cls: 'err' }]); return; }
+        runImport(parseLegacyText(text));
+      });
     }
 
     // ------------------------------------------------------------ boot

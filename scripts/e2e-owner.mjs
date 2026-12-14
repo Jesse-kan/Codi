@@ -69,6 +69,10 @@ export const setStep = async (a) => { log('setStep', a); if (S().actionConflict)
 export const completeOrder = async (a) => { log('completeOrder', a); };
 export const cancelOrder = async (a) => { log('cancelOrder', a); };
 export const rotateCustomerLink = async (a) => { log('rotateCustomerLink', a); };
+export const uploadOrderImage = async (a) => { log('uploadOrderImage', { workspaceId: a.workspaceId, name: a.name, contentType: a.contentType, size: a.bytes.length }); return a.workspaceId + '/orders/' + a.name; };
+export const importLegacyOrders = async (a) => { log('importLegacyOrders', a);
+  if (S().importFail) { const e = new OrdersApiError('INVALID_PAYLOAD', 'Dữ liệu gửi lên không hợp lệ. (đã nhập 200/450 đơn trước khi lỗi)'); e.partial = S().importFail; throw e; }
+  return S().importResult; };
 export const customerLinkUrl = (token) => 'https://shop.example/Codi/don/#' + token;
 export const shareMessage = ({ customerName, orderCode, url }) => 'Chào ' + customerName + ', shop gửi link theo dõi đơn ' + orderCode + ': ' + url;
 `;
@@ -502,6 +506,92 @@ try {
     await page.locator('#picker button').nth(1).click();
     await page.waitForSelector('text=Xác nhận tiền vào');
     check('picking a shop stores it and enters the app', (await calls(page)).some((c) => c[0] === 'setActiveWorkspace' && c[1] === 'w2'));
+    await ctx.close();
+  }
+  // ---- import from the old app (Task 9)
+  {
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const BIG = 'data:image/jpeg;base64,' + Buffer.alloc(6 * 1024 * 1024, 7).toString('base64');
+    const mk = (id, code, extra = {}) => ({ id, orderCode: code, customerName: 'Khách ' + code, currency: 'CNY', exchangeRate: 3650, salePrice: 1000000, depositPct: 50, depositAmount: 500000,
+      remainingAmount: 500000, vnShip: 0, profit: 0, status: 'deposited', trackingStep: 1, items: [{ name: 'Áo', variant: 'M', qty: 1, unitPrice: 100, subtotalVnd: 1000000, image: '' }], ...extra });
+    const backup = { app: 'Codi', version: 1, settings: { shopName: 'Shop Cũ', bankId: 'MB', bankNumber: '99887766', bankOwner: 'A' },
+      orders: [
+        mk('ord_1', 'OLD-1', { items: [{ name: 'Áo', qty: 1, unitPrice: 100, subtotalVnd: 1000000, image: PNG }, { name: 'Quần', qty: 1, unitPrice: 1, subtotalVnd: 1, image: BIG }] }),
+        mk('ord_2', 'OLD-2', { customerName: XSS, items: [] , depositPct: undefined }),
+        mk('ord_3', 'OLD-2', { currency: 'ZZZ', exchangeRate: 0 }),
+        mk('ord_4', 'OLD-4', { salePrice: 1230001, depositAmount: 615000 }),
+      ] };
+    const fixture = path.join(SHOTS, 'legacy-backup.json');
+    fs.writeFileSync(fixture, JSON.stringify(backup));
+    const badFile = path.join(SHOTS, 'legacy-bad.json');
+    fs.writeFileSync(badFile, '{"orders": [1,2');
+
+    const s = data();
+    s.importResult = { inserted: 3, skipped: 1, skipped_reasons: [{ legacy_id: 'ord_4', order_code: 'OLD-4', reason: 'ALREADY_IMPORTED' }, { legacy_id: 'ord_3', order_code: 'OLD-2-2', reason: 'DUPLICATE_ORDER_CODE' }],
+      warnings: [{ legacy_id: 'ord_2', order_code: XSS, code: 'DEPOSIT_OUT_OF_RANGE', message: '<img src=x onerror="window.__xss=2">' }, { legacy_id: 'ord_9', order_code: 'N', code: 'BRAND_NEW', message: 'english' }] };
+    const { ctx, page, pageErrors } = await open(s);
+    await page.waitForSelector('#fab');
+    await page.click('.tab[data-tab="cai-dat"]');
+    await page.waitForSelector('#imp-local');
+    const sizes = await page.evaluate(() => ['imp-local', 'imp-file-btn'].map((id) => document.getElementById(id).getBoundingClientRect().height));
+    check('import buttons are >= 44px tall', sizes.every((h) => h >= 44), sizes.join(','));
+    check('import buttons have the Vietnamese labels', (await page.textContent('#imp-local')) === 'Chuyển đơn từ máy này' && (await page.textContent('#imp-file-btn')) === 'Nhập file sao lưu (.json)');
+
+    // this browser has no old data
+    await page.click('#imp-local');
+    check('no old data on this browser: calm Vietnamese message, nothing sent', /Không tìm thấy đơn nào của app cũ/.test(await page.textContent('#imp-result')) && !(await calls(page)).some((c) => c[0] === 'importLegacyOrders'));
+    // broken storage
+    await page.evaluate(() => localStorage.setItem('codi_app_orders_v1', '{oops'));
+    await page.click('#imp-local');
+    check('corrupt old data: Vietnamese message', /bị hỏng/.test(await page.textContent('#imp-result')));
+    await page.evaluate(() => localStorage.removeItem('codi_app_orders_v1'));
+    // malformed file
+    await page.setInputFiles('#imp-file', badFile);
+    await page.waitForFunction(() => /không phải JSON hợp lệ/.test(document.getElementById('imp-result').textContent));
+    check('malformed backup file: Vietnamese error, nothing sent', !(await calls(page)).some((c) => c[0] === 'importLegacyOrders'));
+
+    // good backup file
+    await page.setInputFiles('#imp-file', fixture);
+    await page.waitForFunction(() => /Đã chuyển 3 đơn/.test(document.getElementById('imp-result').textContent), null, { timeout: 30000 });
+    const res = await page.innerText('#imp-result');
+    check('summary "Đã chuyển 3 đơn, bỏ qua 1 đơn đã có"', /Đã chuyển 3 đơn, bỏ qua 1 đơn đã có/.test(res), res.slice(0, 120));
+    const imp = (await calls(page)).find((c) => c[0] === 'importLegacyOrders')[1];
+    check('payload uses snake_case and the active shop', imp.workspaceId === 'w1' && imp.orders.length === 4 && imp.orders[0].legacy_id === 'ord_1' && imp.orders[0].deposit_amount === 500000 && imp.orders[0].order_code === 'OLD-1' && !('depositAmount' in imp.orders[0]));
+    check('duplicate code renamed, odd currency kept, floor lifted', imp.orders[2].order_code === 'OLD-2-2' && imp.orders[2].currency === 'ZZZ' && imp.orders[3].deposit_amount === 615001);
+    const ups = (await calls(page)).filter((c) => c[0] === 'uploadOrderImage').map((c) => c[1]);
+    check('small image uploaded under the shop, >5MB skipped', ups.length === 1 && ups[0].workspaceId === 'w1' && ups[0].contentType === 'image/png' && /^[A-Za-z0-9._-]+\.png$/.test(ups[0].name));
+    check('image data urls never reach the RPC', !JSON.stringify(imp.orders).includes('base64') && /orders\//.test(imp.orders[0].items[0].image_path) && imp.orders[0].items[1].image_path === undefined);
+    check('image warning (>5 MB) shown', /lớn hơn 5 MB/.test(res));
+    check('mapper warnings shown (dup code, currency, deposit pct)', /OLD-2-2/.test(res) && /ZZZ/.test(res) && /thiếu tỷ lệ cọc/.test(res));
+    check('server warnings shown in Vietnamese, unknown code tolerated', /thấp hơn 50%/.test(res) && /Đơn N: máy chủ đã điều chỉnh/.test(res));
+    check('skipped (not already-imported) reasons listed', /trùng mã/.test(res));
+    check('XSS in warnings is inert text', (await page.evaluate(() => window.__xss)) === undefined && (await page.locator('#imp-result img').count()) === 0);
+    const saved = (await calls(page)).find((c) => c[0] === 'saveSettings' && c[1].settings.bank_number);
+    check('empty shop settings filled from the old app, filled ones kept', !saved);
+    const w = await noHScroll(page); check('no horizontal scroll: import result', w.sw <= w.iw, `${w.sw}<=${w.iw}`);
+    await page.locator('#import').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SHOTS, 'nhap-don-cu.png'), fullPage: true });
+
+    // idempotent re-run: server says everything already imported
+    await page.evaluate(() => { window.__STUB.importResult = { inserted: 0, skipped: 4, skipped_reasons: [], warnings: [] }; });
+    await page.setInputFiles('#imp-file', fixture);
+    await page.waitForFunction(() => /Không có đơn mới/.test(document.getElementById('imp-result').textContent), null, { timeout: 30000 });
+    check('re-run: clear "no new orders" message', /4 đơn đã có/.test(await page.textContent('#imp-result')));
+
+    // this browser has old data: localStorage path
+    await page.evaluate((o) => { window.__STUB.importResult = { inserted: 1, skipped: 0, skipped_reasons: [], warnings: [] }; localStorage.setItem('codi_app_orders_v1', JSON.stringify(o)); }, [mk('ls_1', 'LS-1')]);
+    await page.click('#imp-local');
+    await page.waitForFunction(() => /Đã chuyển 1 đơn/.test(document.getElementById('imp-result').textContent));
+    check('"Chuyển đơn từ máy này" reads localStorage and imports', (await calls(page)).filter((c) => c[0] === 'importLegacyOrders').pop()[1].orders[0].legacy_id === 'ls_1');
+
+    // partial failure
+    await page.evaluate(() => { window.__STUB.importFail = { inserted: 200, skipped: 2, skipped_reasons: [], warnings: [{ code: 'VN_SHIP_DEFAULTED', order_code: 'P-1' }] }; });
+    await page.click('#imp-local');
+    await page.waitForFunction(() => /trước khi gặp lỗi/.test(document.getElementById('imp-result').textContent));
+    const pr = await page.innerText('#imp-result');
+    check('partial failure: counts so far, error text, can re-run safely', /Đã chuyển 200\/1 đơn trước khi gặp lỗi/.test(pr) && /không bị nhân đôi/.test(pr) && /Dữ liệu gửi lên không hợp lệ/.test(pr) && /Đơn P-1/.test(pr));
+    check('buttons usable again after failure', !(await page.isDisabled('#imp-local')) && !(await page.isDisabled('#imp-file-btn')));
+    check('no page errors (import)', pageErrors.length === 0, pageErrors.join('; '));
     await ctx.close();
   }
   // ---- zero shops

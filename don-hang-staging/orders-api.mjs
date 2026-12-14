@@ -1,0 +1,335 @@
+// Owner-side data layer for the shared orders app (Task 8a).
+// Works in the browser and under `node --test`: no DOM access at import time, and the
+// supabase client is injectable (createOrdersApi({client, storage, config, location})).
+// The default instance (named exports below) builds its client lazily from window.CODI_CLOUD
+// with the same supabase-js version as Studio, so it shares Studio's same-origin session.
+
+const SUPABASE_JS = 'https://esm.sh/@supabase/supabase-js@2.95.3';
+export const ACTIVE_WORKSPACE_KEY = 'codi_active_workspace';
+const IMPORT_CHUNK = 200;
+const ORDER_LIST_LIMIT = 200;
+const ACTIVITY_LIMIT = 50;
+
+// ---------------------------------------------------------------- errors
+export class OrdersApiError extends Error {
+  constructor(code, message, detail = null) {
+    super(message || code);
+    this.name = 'OrdersApiError';
+    this.code = code;
+    this.detail = detail;
+  }
+}
+/** VERSION_CONFLICT: someone else changed the order. `by` is their label, `at` the timestamp. */
+export class ConflictError extends OrdersApiError {
+  constructor(detail) {
+    super('VERSION_CONFLICT', 'Đơn vừa được cập nhật bởi người khác.', detail);
+    this.name = 'ConflictError';
+    this.by = detail?.by ?? null;
+    this.at = detail?.at ?? null;
+  }
+}
+/** DEPOSIT_BELOW_FLOOR: amount is `shortBy` below the 50% floor (`floor` = minimum deposit). */
+export class FloorError extends OrdersApiError {
+  constructor(detail) {
+    super('DEPOSIT_BELOW_FLOOR', 'Số tiền cọc thấp hơn mức tối thiểu.', detail);
+    this.name = 'FloorError';
+    this.shortBy = detail?.shortBy ?? null;
+    this.floor = detail?.floor ?? null;
+  }
+}
+/** SETTLEMENT_BELOW_DUE: separate class from FloorError (different meaning: remaining balance, `due`). */
+export class SettlementError extends OrdersApiError {
+  constructor(detail) {
+    super('SETTLEMENT_BELOW_DUE', 'Số tiền thanh toán còn thiếu.', detail);
+    this.name = 'SettlementError';
+    this.shortBy = detail?.shortBy ?? null;
+    this.due = detail?.due ?? null;
+  }
+}
+
+const MESSAGES = {
+  FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này.',
+  NOT_FOUND: 'Không tìm thấy đơn hàng.',
+  RATE_LOCKED: 'Tỷ giá đã khóa sau khi nhận tiền.',
+  ORDER_LOCKED: 'Đơn đã khóa, không thể chỉnh sửa.',
+  INVALID_STATE: 'Trạng thái đơn không cho phép thao tác này.',
+  VN_SHIP_REQUIRED: 'Cần nhập phí ship nội địa VN (có thể là 0).',
+  NOT_FULLY_PAID: 'Đơn chưa thanh toán đủ.',
+  DUPLICATE_ORDER_CODE: 'Mã đơn đã tồn tại.',
+  ORDER_CODE_REQUIRED: 'Cần nhập mã đơn.',
+  DEPOSIT_EXISTS: 'Đơn đã có tiền cọc.',
+  DEPOSIT_REQUIRED: 'Đơn chưa có tiền cọc.',
+  SETTLEMENT_EXISTS: 'Đơn đã có khoản thanh toán cuối.',
+  INVALID_AMOUNT: 'Số tiền không hợp lệ.',
+  INVALID_STEP: 'Bước theo dõi không hợp lệ.',
+  INVALID_DEPOSIT_PCT: 'Tỷ lệ cọc phải từ 50% đến 100%.',
+  INVALID_PAYLOAD: 'Dữ liệu gửi lên không hợp lệ.',
+  REPORT_NOT_OPEN: 'Báo chuyển khoản này đã được xử lý.',
+  NO_WORKSPACE: 'Chưa chọn cửa hàng.',
+};
+
+function parseDetail(d) {
+  if (d == null || d === '') return null;
+  if (typeof d === 'object') return d;
+  try { const v = JSON.parse(d); return v && typeof v === 'object' ? v : null; } catch { return null; }
+}
+
+/** Convert a supabase/PostgREST error into one of the error classes above. */
+export function toApiError(error) {
+  if (error instanceof OrdersApiError) return error;
+  const raw = String(error?.message ?? '').trim();
+  const detail = parseDetail(error?.details);
+  const known = /^[A-Z][A-Z0-9_]+$/.test(raw) ? raw : (raw.match(/\b(VERSION_CONFLICT|DEPOSIT_BELOW_FLOOR|SETTLEMENT_BELOW_DUE|[A-Z]{2,}(?:_[A-Z]+)+)\b/)?.[1] ?? null);
+  switch (known) {
+    case 'VERSION_CONFLICT': return new ConflictError(detail);
+    case 'DEPOSIT_BELOW_FLOOR': return new FloorError(detail);
+    case 'SETTLEMENT_BELOW_DUE': return new SettlementError(detail);
+    default: {
+      const code = known ?? 'UNKNOWN';
+      return new OrdersApiError(code, MESSAGES[code] ?? (raw || 'Có lỗi xảy ra, vui lòng thử lại.'), detail);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- pure helpers
+/** origin + path prefix before the `don-hang-staging/` segment (no trailing slash). */
+export function defaultLinkBase(loc = globalThis.location) {
+  if (!loc) throw new OrdersApiError('NO_LOCATION', 'Không xác định được địa chỉ trang.');
+  const path = loc.pathname || '/';
+  const i = path.indexOf('don-hang-staging/');
+  const prefix = i >= 0 ? path.slice(0, i) : path.replace(/[^/]*$/, '');
+  return (loc.origin + prefix).replace(/\/+$/, '');
+}
+export function customerLinkUrl(token, base, loc) {
+  const b = (base ?? defaultLinkBase(loc)).replace(/\/+$/, '');
+  return `${b}/don/#${token}`;
+}
+export function shareMessage({ customerName, orderCode, url }) {
+  return `Chào ${customerName}, shop gửi link theo dõi đơn ${orderCode}: ${url}`;
+}
+
+// PostgREST or() values: drop characters that are filter syntax or ilike wildcards.
+function searchPattern(q) {
+  const clean = String(q).replace(/[%_,()"\\*]/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean ? `*${clean}*` : '';
+}
+
+const ORDER_COLUMNS = 'id,workspace_id,order_code,customer_name,customer_phone,eta,notes,policy,currency,exchange_rate,rate_locked,sale_price,profit,deposit_pct,vn_ship,status,tracking_step,customer_token,version,updated_by,created_at,updated_at';
+const ITEM_COLUMNS = 'id,position,name,variant,qty,unit_price,ship_fee,fee_type,fee_val,subtotal_vnd,image_path';
+const TRACKING_COLUMNS = 'id,leg,code,carrier,note';
+const PAYMENT_COLUMNS = 'id,kind,amount,confirmed_by,confirmed_at';
+const REPORT_COLUMNS = 'id,kind,amount,status,created_at';
+const ACTIVITY_COLUMNS = 'id,order_id,actor,actor_label,action,detail,at';
+
+// ---------------------------------------------------------------- factory
+export function createOrdersApi({ client, storage, config, location, fetchImpl } = {}) {
+  let clientPromise;
+  const getClient = () => {
+    if (!clientPromise) {
+      clientPromise = (async () => {
+        if (client) return typeof client === 'function' ? client() : client;
+        const cfg = config ?? globalThis.window?.CODI_CLOUD;
+        if (!cfg?.url || !cfg.publishableKey) throw new OrdersApiError('NO_CONFIG', 'Thiếu cấu hình Codi Cloud.');
+        const { createClient } = await import(SUPABASE_JS);
+        return createClient(cfg.url, cfg.publishableKey);
+      })();
+      clientPromise.catch(() => { clientPromise = undefined; });
+    }
+    return clientPromise;
+  };
+  let memory = new Map();
+  const store = () => storage ?? (globalThis.localStorage ?? {
+    getItem: (k) => (memory.has(k) ? memory.get(k) : null),
+    setItem: (k, v) => memory.set(k, String(v)),
+  });
+  const here = () => location ?? globalThis.location;
+
+  async function rpc(name, params) {
+    const { data, error } = await (await getClient()).rpc(name, params);
+    if (error) throw toApiError(error);
+    return data;
+  }
+  async function query(builder) {
+    const res = await builder;
+    if (res.error) throw toApiError(res.error);
+    return res;
+  }
+
+  // ---- auth (same flow as Studio: magic link, same-origin session)
+  async function signIn(email) {
+    const loc = here();
+    const u = new URL(loc?.href ?? 'http://localhost/');
+    u.search = ''; u.hash = '';
+    const { error } = await (await getClient()).auth.signInWithOtp({
+      email, options: { emailRedirectTo: u.href, shouldCreateUser: false },
+    });
+    if (error) throw toApiError(error);
+  }
+  async function session() {
+    const { data, error } = await (await getClient()).auth.getSession();
+    if (error) throw toApiError(error);
+    return data.session;
+  }
+  async function signOut() {
+    const { error } = await (await getClient()).auth.signOut({ scope: 'local' });
+    if (error) throw toApiError(error);
+  }
+
+  // ---- workspaces
+  async function listWorkspaces() {
+    const rows = (await rpc('my_workspaces', undefined)) ?? [];
+    return rows.map((r) => ({ id: r.workspace_id, shopName: r.shop_name ?? null }));
+  }
+  function setActiveWorkspace(id) { store().setItem(ACTIVE_WORKSPACE_KEY, id); }
+  async function activeWorkspace() {
+    const list = await listWorkspaces();
+    if (list.length === 0) return null;
+    if (list.length === 1) { setActiveWorkspace(list[0].id); return list[0]; }
+    const stored = store().getItem(ACTIVE_WORKSPACE_KEY);
+    return list.find((w) => w.id === stored) ?? null;
+  }
+  async function requireWorkspace() {
+    const w = await activeWorkspace();
+    if (!w) throw new OrdersApiError('NO_WORKSPACE', MESSAGES.NO_WORKSPACE);
+    return w;
+  }
+
+  // ---- reads
+  async function listOrders({ status, q } = {}) {
+    const w = await requireWorkspace();
+    let b = (await getClient()).from('orders').select(ORDER_COLUMNS).eq('workspace_id', w.id);
+    if (status) b = b.eq('status', status);
+    const pat = q ? searchPattern(q) : '';
+    if (pat) b = b.or(`order_code.ilike.${pat},customer_name.ilike.${pat},customer_phone.ilike.${pat}`);
+    b = b.order('updated_at', { ascending: false }).limit(ORDER_LIST_LIMIT);
+    const { data } = await query(b);
+    return data ?? [];
+  }
+
+  // Order + children via embedding (1 query) and the latest activity (1 query), in parallel.
+  // Result mirrors the RPC order json (items, tracking, payments, open_reports, last_activity) plus `activity`.
+  async function getOrder(id) {
+    const c = await getClient();
+    const select = `${ORDER_COLUMNS},order_items(${ITEM_COLUMNS}),order_tracking(${TRACKING_COLUMNS}),order_payments(${PAYMENT_COLUMNS}),payment_reports(${REPORT_COLUMNS})`;
+    const [o, a] = await Promise.all([
+      query(c.from('orders').select(select).eq('id', id).eq('payment_reports.status', 'open').maybeSingle()),
+      query(c.from('order_activity').select(ACTIVITY_COLUMNS).eq('order_id', id)
+        .order('at', { ascending: false }).order('id', { ascending: false }).limit(ACTIVITY_LIMIT)),
+    ]);
+    const row = o.data;
+    if (!row) return null;
+    const { order_items, order_tracking, order_payments, payment_reports, ...rest } = row;
+    const activity = a.data ?? [];
+    const legOrder = { cn: 0, intl: 1, vn: 2 };
+    return {
+      ...rest,
+      items: [...(order_items ?? [])].sort((x, y) => (x.position ?? 0) - (y.position ?? 0)),
+      tracking: [...(order_tracking ?? [])].sort((x, y) => (legOrder[x.leg] ?? 3) - (legOrder[y.leg] ?? 3)),
+      payments: [...(order_payments ?? [])].sort((x, y) => String(x.confirmed_at).localeCompare(String(y.confirmed_at))),
+      open_reports: payment_reports ?? [],
+      activity,
+      last_activity: activity[0] ?? null,
+    };
+  }
+
+  async function countRows(builder) {
+    const res = await query(builder);
+    return res.count ?? 0;
+  }
+  async function postsPending(c, workspaceId) {
+    try {
+      const { data, error } = await c.functions.invoke('studio-api', { body: { action: 'read', workspace_id: workspaceId } });
+      if (error || !data || !Array.isArray(data.posts)) return 0;
+      return data.posts.filter((p) => p && p.status === 'Draft').length;
+    } catch { return 0; }
+  }
+  async function todayCounts() {
+    const w = await requireWorkspace();
+    const c = await getClient();
+    const [reportsOpen, toOrder, posts] = await Promise.all([
+      countRows(c.from('payment_reports').select('id,orders!inner(workspace_id)', { count: 'exact', head: true })
+        .eq('status', 'open').eq('orders.workspace_id', w.id)),
+      countRows(c.from('orders').select('id', { count: 'exact', head: true })
+        .eq('workspace_id', w.id).eq('status', 'deposited').eq('tracking_step', 0)),
+      postsPending(c, w.id),
+    ]);
+    return { reportsOpen, toOrder, postsPending: posts };
+  }
+
+  // ---- writes (one wrapper per RPC)
+  const saveOrder = ({ workspaceId, order, expectedVersion = null }) =>
+    rpc('save_order', { p_workspace: workspaceId, p_order: order, p_expected_version: expectedVersion ?? null });
+  const confirmDeposit = ({ orderId, amount, expectedVersion }) =>
+    rpc('confirm_deposit', { p_order: orderId, p_amount: amount, p_expected_version: expectedVersion });
+  const setStep = ({ orderId, step, vnShip = null, expectedVersion }) =>
+    rpc('set_step', { p_order: orderId, p_step: step, p_vn_ship: vnShip ?? null, p_expected_version: expectedVersion });
+  const confirmSettlement = ({ orderId, amount, expectedVersion }) =>
+    rpc('confirm_settlement', { p_order: orderId, p_amount: amount, p_expected_version: expectedVersion });
+  const completeOrder = ({ orderId, expectedVersion }) =>
+    rpc('complete_order', { p_order: orderId, p_expected_version: expectedVersion });
+  const cancelOrder = ({ orderId, expectedVersion }) =>
+    rpc('cancel_order', { p_order: orderId, p_expected_version: expectedVersion });
+  const rotateCustomerLink = ({ orderId, expectedVersion }) =>
+    rpc('rotate_customer_link', { p_order: orderId, p_expected_version: expectedVersion });
+  const dismissReport = ({ reportId }) => rpc('dismiss_report', { p_report: reportId });
+  const saveSettings = ({ workspaceId, settings }) =>
+    rpc('save_settings', { p_workspace: workspaceId, p_settings: settings });
+  const setFxOverride = ({ workspaceId, code, vndPerUnit }) =>
+    rpc('set_fx_override', { p_workspace: workspaceId, p_code: code, p_vnd_per_unit: vndPerUnit });
+
+  async function importLegacyOrders({ workspaceId, orders }) {
+    const total = { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] };
+    for (let i = 0; i < orders.length; i += IMPORT_CHUNK) {
+      const r = await rpc('import_legacy_orders', { p_workspace: workspaceId, p_orders: orders.slice(i, i + IMPORT_CHUNK) });
+      total.inserted += r?.inserted ?? 0;
+      total.skipped += r?.skipped ?? 0;
+      total.skipped_reasons.push(...(r?.skipped_reasons ?? []));
+      total.warnings.push(...(r?.warnings ?? []));
+    }
+    return total;
+  }
+
+  // Edge Function telegram-test (deployed with JWT verification; invoke sends the session JWT).
+  async function telegramTest(workspaceId) {
+    const { data, error } = await (await getClient()).functions.invoke('telegram-test', { body: { workspace_id: workspaceId } });
+    if (error) {
+      let msg;
+      try { msg = (await error.context?.json?.())?.message; } catch { /* body not JSON */ }
+      throw new OrdersApiError('TELEGRAM_TEST_FAILED', msg || 'Không gửi được tin thử.');
+    }
+    if (data && data.ok === false) throw new OrdersApiError('TELEGRAM_TEST_FAILED', data.message || 'Không gửi được tin thử.');
+    return { ok: true };
+  }
+
+  // Realtime: orders of the active shop (all events) + new payment reports (RLS limits rows to owned shops).
+  // Resolves to an unsubscribe function (idempotent). onChange({table, type, record}).
+  async function subscribe(onChange) {
+    const w = await requireWorkspace();
+    const c = await getClient();
+    const emit = (table) => (p) => onChange({ table, type: p.eventType, record: p.new ?? p.old ?? null });
+    const ch = c.channel(`orders-${w.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `workspace_id=eq.${w.id}` }, emit('orders'))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'payment_reports' }, emit('payment_reports'))
+      .subscribe();
+    let done = false;
+    return () => { if (!done) { done = true; c.removeChannel(ch); } };
+  }
+
+  return {
+    signIn, session, signOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
+    listOrders, getOrder, todayCounts, subscribe, telegramTest,
+    saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
+    rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders,
+    customerLinkUrl: (token, base) => customerLinkUrl(token, base, here()),
+    shareMessage,
+  };
+}
+
+// Default browser instance (lazy: nothing touches window or the network until a method is called).
+const defaultApi = createOrdersApi();
+export const {
+  signIn, session, signOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
+  listOrders, getOrder, todayCounts, subscribe, telegramTest,
+  saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
+  rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders,
+} = defaultApi;

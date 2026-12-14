@@ -1,0 +1,318 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createOrdersApi, ConflictError, FloorError, SettlementError, OrdersApiError,
+  customerLinkUrl, shareMessage, defaultLinkBase,
+} from '../don-hang-staging/orders-api.mjs';
+
+const WS1 = '11111111-1111-1111-1111-111111111111';
+const WS2 = '22222222-2222-2222-2222-222222222222';
+
+function memStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), _m: m };
+}
+
+// Chainable, awaitable query builder that records every call.
+function builder(log, table, result) {
+  const calls = [];
+  const b = new Proxy({}, {
+    get(_, prop) {
+      if (prop === 'then') {
+        return (res, rej) => Promise.resolve(typeof result === 'function' ? result(calls) : result).then(res, rej);
+      }
+      if (prop === 'calls') return calls;
+      return (...args) => { calls.push([prop, ...args]); return b; };
+    },
+  });
+  log.push({ table, calls });
+  return b;
+}
+
+function fakeClient({ rpc = {}, tables = {}, invoke } = {}) {
+  const log = [];
+  const rpcCalls = [];
+  const channels = [];
+  const removed = [];
+  return {
+    log, rpcCalls, channels, removed,
+    async rpc(name, params) {
+      rpcCalls.push([name, params]);
+      const r = rpc[name];
+      return typeof r === 'function' ? r(params) : (r ?? { data: null, error: null });
+    },
+    from(table) { return builder(log, table, tables[table] ?? { data: [], error: null, count: 0 }); },
+    functions: { invoke: async (name, opts) => invoke ? invoke(name, opts) : { data: { ok: true }, error: null } },
+    channel(name) {
+      const ch = { name, handlers: [], subscribed: false,
+        on(type, filter, cb) { ch.handlers.push({ type, filter, cb }); return ch; },
+        subscribe() { ch.subscribed = true; return ch; } };
+      channels.push(ch);
+      return ch;
+    },
+    removeChannel(ch) { removed.push(ch); },
+    auth: {
+      signInWithOtp: async (a) => { rpcCalls.push(['signInWithOtp', a]); return { error: null }; },
+      getSession: async () => ({ data: { session: { access_token: 't' } }, error: null }),
+      signOut: async (a) => { rpcCalls.push(['signOut', a]); return { error: null }; },
+    },
+  };
+}
+
+const api = (client, storage = memStorage(), extra = {}) =>
+  createOrdersApi({ client, storage, config: { url: 'https://x.supabase.co', publishableKey: 'k' }, ...extra });
+
+test('activeWorkspace: one shop is returned and stored', async () => {
+  const c = fakeClient({ rpc: { my_workspaces: { data: [{ workspace_id: WS1, shop_name: 'Shop A' }], error: null } } });
+  const s = memStorage();
+  assert.deepEqual(await api(c, s).activeWorkspace(), { id: WS1, shopName: 'Shop A' });
+  assert.equal(s.getItem('codi_active_workspace'), WS1);
+});
+
+test('activeWorkspace: two shops, nothing stored -> null', async () => {
+  const c = fakeClient({ rpc: { my_workspaces: { data: [{ workspace_id: WS1, shop_name: 'A' }, { workspace_id: WS2, shop_name: 'B' }], error: null } } });
+  const a = api(c);
+  assert.equal(await a.activeWorkspace(), null);
+  assert.equal((await a.listWorkspaces()).length, 2);
+});
+
+test('activeWorkspace: two shops, valid stored -> that one; stale stored -> null', async () => {
+  const data = [{ workspace_id: WS1, shop_name: 'A' }, { workspace_id: WS2, shop_name: 'B' }];
+  const c = fakeClient({ rpc: { my_workspaces: { data, error: null } } });
+  assert.deepEqual(await api(c, memStorage({ codi_active_workspace: WS2 })).activeWorkspace(), { id: WS2, shopName: 'B' });
+  assert.equal(await api(c, memStorage({ codi_active_workspace: 'gone' })).activeWorkspace(), null);
+});
+
+test('activeWorkspace: zero shops -> null', async () => {
+  const c = fakeClient({ rpc: { my_workspaces: { data: [], error: null } } });
+  assert.equal(await api(c).activeWorkspace(), null);
+});
+
+test('setActiveWorkspace stores id', async () => {
+  const s = memStorage();
+  api(fakeClient(), s).setActiveWorkspace(WS2);
+  assert.equal(s.getItem('codi_active_workspace'), WS2);
+});
+
+test('VERSION_CONFLICT -> ConflictError with by/at from details JSON', async () => {
+  const c = fakeClient({ rpc: { confirm_deposit: { data: null, error: { message: 'VERSION_CONFLICT', details: '{"by":"a@x.vn","at":"2026-12-14T10:00:00Z"}' } } } });
+  await assert.rejects(api(c).confirmDeposit({ orderId: 'o1', amount: 1, expectedVersion: 2 }), (e) => {
+    assert.ok(e instanceof ConflictError && e instanceof OrdersApiError);
+    assert.equal(e.by, 'a@x.vn'); assert.equal(e.at, '2026-12-14T10:00:00Z'); assert.equal(e.code, 'VERSION_CONFLICT');
+    return true;
+  });
+});
+
+test('VERSION_CONFLICT with missing/garbled details still ConflictError', async () => {
+  const c = fakeClient({ rpc: { cancel_order: { data: null, error: { message: 'VERSION_CONFLICT', details: 'not json' } } } });
+  await assert.rejects(api(c).cancelOrder({ orderId: 'o', expectedVersion: 1 }), (e) => e instanceof ConflictError && e.by == null);
+});
+
+test('DEPOSIT_BELOW_FLOOR -> FloorError shortBy/floor', async () => {
+  const c = fakeClient({ rpc: { confirm_deposit: { data: null, error: { message: 'DEPOSIT_BELOW_FLOOR', details: '{"shortBy":15000,"floor":500000}' } } } });
+  await assert.rejects(api(c).confirmDeposit({ orderId: 'o', amount: 485000, expectedVersion: 1 }), (e) => {
+    assert.ok(e instanceof FloorError);
+    assert.equal(e.shortBy, 15000); assert.equal(e.floor, 500000);
+    return true;
+  });
+});
+
+test('details may be an object', async () => {
+  const c = fakeClient({ rpc: { confirm_deposit: { data: null, error: { message: 'DEPOSIT_BELOW_FLOOR', details: { shortBy: 5, floor: 10 } } } } });
+  await assert.rejects(api(c).confirmDeposit({ orderId: 'o', amount: 5, expectedVersion: 1 }), (e) => e instanceof FloorError && e.shortBy === 5);
+});
+
+test('SETTLEMENT_BELOW_DUE -> SettlementError shortBy/due', async () => {
+  const c = fakeClient({ rpc: { confirm_settlement: { data: null, error: { message: 'SETTLEMENT_BELOW_DUE', details: '{"shortBy":1000,"due":9000}' } } } });
+  await assert.rejects(api(c).confirmSettlement({ orderId: 'o', amount: 8000, expectedVersion: 1 }), (e) => e instanceof SettlementError && e.due === 9000 && e.shortBy === 1000);
+});
+
+test('other errors -> OrdersApiError with code, detail and Vietnamese message', async () => {
+  const c = fakeClient({ rpc: { set_step: { data: null, error: { message: 'VN_SHIP_REQUIRED', details: null } } } });
+  await assert.rejects(api(c).setStep({ orderId: 'o', step: 4, vnShip: null, expectedVersion: 1 }), (e) => {
+    assert.ok(e instanceof OrdersApiError); assert.ok(!(e instanceof ConflictError));
+    assert.equal(e.code, 'VN_SHIP_REQUIRED'); assert.match(e.message, /ship/i);
+    return true;
+  });
+  const c2 = fakeClient({ rpc: { set_step: { data: null, error: { message: 'weird network failure' } } } });
+  await assert.rejects(api(c2).setStep({ orderId: 'o', step: 1, expectedVersion: 1 }), (e) => e instanceof OrdersApiError && e.code === 'UNKNOWN');
+});
+
+test('wrappers pass exact RPC param names', async () => {
+  const c = fakeClient({ rpc: { importx: null } });
+  const a = api(c);
+  await a.confirmDeposit({ orderId: 'o', amount: 500, expectedVersion: 3 });
+  await a.confirmSettlement({ orderId: 'o', amount: 600, expectedVersion: 4 });
+  await a.setStep({ orderId: 'o', step: 4, vnShip: 0, expectedVersion: 5 });
+  await a.completeOrder({ orderId: 'o', expectedVersion: 6 });
+  await a.cancelOrder({ orderId: 'o', expectedVersion: 7 });
+  await a.rotateCustomerLink({ orderId: 'o', expectedVersion: 8 });
+  await a.dismissReport({ reportId: 'r' });
+  await a.saveSettings({ workspaceId: WS1, settings: { shop_name: 'x' } });
+  await a.setFxOverride({ workspaceId: WS1, code: 'CNY', vndPerUnit: 3700 });
+  await a.saveOrder({ workspaceId: WS1, order: { order_code: 'A' }, expectedVersion: 2 });
+  await a.saveOrder({ workspaceId: WS1, order: { order_code: 'B' } });
+  assert.deepEqual(c.rpcCalls, [
+    ['confirm_deposit', { p_order: 'o', p_amount: 500, p_expected_version: 3 }],
+    ['confirm_settlement', { p_order: 'o', p_amount: 600, p_expected_version: 4 }],
+    ['set_step', { p_order: 'o', p_step: 4, p_vn_ship: 0, p_expected_version: 5 }],
+    ['complete_order', { p_order: 'o', p_expected_version: 6 }],
+    ['cancel_order', { p_order: 'o', p_expected_version: 7 }],
+    ['rotate_customer_link', { p_order: 'o', p_expected_version: 8 }],
+    ['dismiss_report', { p_report: 'r' }],
+    ['save_settings', { p_workspace: WS1, p_settings: { shop_name: 'x' } }],
+    ['set_fx_override', { p_workspace: WS1, p_code: 'CNY', p_vnd_per_unit: 3700 }],
+    ['save_order', { p_workspace: WS1, p_order: { order_code: 'A' }, p_expected_version: 2 }],
+    ['save_order', { p_workspace: WS1, p_order: { order_code: 'B' }, p_expected_version: null }],
+  ]);
+});
+
+test('wrapper returns rpc data', async () => {
+  const c = fakeClient({ rpc: { cancel_order: { data: { id: 'o', version: 9 }, error: null } } });
+  assert.deepEqual(await api(c).cancelOrder({ orderId: 'o', expectedVersion: 8 }), { id: 'o', version: 9 });
+});
+
+const oneShop = { my_workspaces: { data: [{ workspace_id: WS1, shop_name: 'A' }], error: null } };
+const find = (c, table) => c.log.filter((l) => l.table === table);
+const callsOf = (entry, name) => entry.calls.filter((x) => x[0] === name);
+
+test('listOrders: workspace scope, explicit columns, status filter, order, limit', async () => {
+  const c = fakeClient({ rpc: oneShop, tables: { orders: { data: [{ id: 'o1' }], error: null } } });
+  const rows = await api(c).listOrders({ status: 'pending' });
+  assert.deepEqual(rows, [{ id: 'o1' }]);
+  const q = find(c, 'orders')[0];
+  assert.deepEqual(callsOf(q, 'eq').map((x) => x.slice(1)), [['workspace_id', WS1], ['status', 'pending']]);
+  const sel = callsOf(q, 'select')[0][1];
+  assert.notEqual(sel.trim(), '*'); assert.match(sel, /order_code/);
+  assert.deepEqual(callsOf(q, 'order')[0].slice(1, 3), ['updated_at', { ascending: false }]);
+  assert.equal(callsOf(q, 'limit')[0][1], 200);
+  assert.equal(callsOf(q, 'or').length, 0);
+});
+
+test('listOrders: no status filter when absent; q is escaped in or()', async () => {
+  const c = fakeClient({ rpc: oneShop });
+  await api(c).listOrders({ q: 'a%b,c(d)' });
+  const q = find(c, 'orders')[0];
+  assert.deepEqual(callsOf(q, 'eq').map((x) => x.slice(1)), [['workspace_id', WS1]]);
+  const f = callsOf(q, 'or')[0][1];
+  assert.match(f, /order_code\.ilike\./); assert.match(f, /customer_name\.ilike\./); assert.match(f, /customer_phone\.ilike\./);
+  // the user text must not introduce raw separators: only 2 top-level commas between 3 conditions
+  assert.equal(f.split(',').length, 3 + 0, f);
+  assert.ok(!/a%b/.test(f), 'percent escaped');
+  assert.ok(!/\(d\)/.test(f), 'parens neutralised');
+});
+
+test('listOrders: error throws OrdersApiError; no workspace -> throws', async () => {
+  const c = fakeClient({ rpc: oneShop, tables: { orders: { data: null, error: { message: 'boom' } } } });
+  await assert.rejects(api(c).listOrders({}), OrdersApiError);
+  const c2 = fakeClient({ rpc: { my_workspaces: { data: [], error: null } } });
+  await assert.rejects(api(c2).listOrders({}), (e) => e instanceof OrdersApiError && e.code === 'NO_WORKSPACE');
+});
+
+test('getOrder: merges order with activity (latest 50)', async () => {
+  const order = { id: 'o1', order_items: [{ id: 'i' }], order_tracking: [{ id: 't' }], order_payments: [{ id: 'p' }], payment_reports: [{ id: 'r' }] };
+  const c = fakeClient({ tables: {
+    orders: { data: order, error: null },
+    order_activity: { data: [{ id: 2, action: 'x' }, { id: 1, action: 'y' }], error: null },
+  } });
+  const o = await api(c).getOrder('o1');
+  assert.equal(o.id, 'o1');
+  assert.deepEqual(o.items, [{ id: 'i' }]);
+  assert.deepEqual(o.tracking, [{ id: 't' }]);
+  assert.deepEqual(o.payments, [{ id: 'p' }]);
+  assert.deepEqual(o.open_reports, [{ id: 'r' }]);
+  assert.equal(o.activity.length, 2);
+  assert.equal(o.last_activity.id, 2);
+  assert.equal(callsOf(find(c, 'order_activity')[0], 'limit')[0][1], 50);
+  assert.equal(find(c, 'orders').length, 1);
+  assert.deepEqual(callsOf(find(c, 'order_activity')[0], 'eq')[0].slice(1), ['order_id', 'o1']);
+});
+
+test('getOrder: not found -> null', async () => {
+  const c = fakeClient({ tables: { orders: { data: null, error: null }, order_activity: { data: [], error: null } } });
+  assert.equal(await api(c).getOrder('zzz'), null);
+});
+
+test('todayCounts: counts, and resilient to studio-api failure', async () => {
+  const c = fakeClient({
+    rpc: oneShop,
+    tables: { payment_reports: { data: null, error: null, count: 3 }, orders: { data: null, error: null, count: 5 } },
+    invoke: async () => { throw new Error('studio down'); },
+  });
+  assert.deepEqual(await api(c).todayCounts(), { reportsOpen: 3, toOrder: 5, postsPending: 0 });
+  const o = find(c, 'orders')[0];
+  assert.deepEqual(callsOf(o, 'eq').map((x) => x.slice(1)), [['workspace_id', WS1], ['status', 'deposited'], ['tracking_step', 0]]);
+  assert.deepEqual(callsOf(o, 'select')[0][2], { count: 'exact', head: true });
+});
+
+test('todayCounts: counts Draft posts; odd shapes -> 0', async () => {
+  const mk = (invoke) => fakeClient({ rpc: oneShop, tables: { payment_reports: { count: 0, error: null }, orders: { count: 0, error: null } }, invoke });
+  const ok = mk(async (name, opts) => {
+    assert.equal(name, 'studio-api'); assert.deepEqual(opts.body, { action: 'read', workspace_id: WS1 });
+    return { data: { posts: [{ status: 'Draft' }, { status: 'Sent' }, { status: 'Draft' }] }, error: null };
+  });
+  assert.equal((await api(ok).todayCounts()).postsPending, 2);
+  assert.equal((await api(mk(async () => ({ data: { posts: 'x' }, error: null }))).todayCounts()).postsPending, 0);
+  assert.equal((await api(mk(async () => ({ data: null, error: { message: 'e' } }))).todayCounts()).postsPending, 0);
+});
+
+test('subscribe: listens to orders + payment_reports, returns unsubscribe', async () => {
+  const c = fakeClient({ rpc: oneShop });
+  const seen = [];
+  const off = await api(c).subscribe((e) => seen.push(e));
+  assert.equal(typeof off, 'function');
+  const ch = c.channels[0];
+  assert.ok(ch.subscribed);
+  const ord = ch.handlers.find((h) => h.filter.table === 'orders');
+  assert.equal(ord.type, 'postgres_changes');
+  assert.deepEqual(ord.filter, { event: '*', schema: 'public', table: 'orders', filter: `workspace_id=eq.${WS1}` });
+  const rep = ch.handlers.find((h) => h.filter.table === 'payment_reports');
+  assert.equal(rep.filter.event, 'INSERT');
+  ord.cb({ eventType: 'UPDATE', new: { id: 'o' } });
+  assert.deepEqual(seen, [{ table: 'orders', type: 'UPDATE', record: { id: 'o' } }]);
+  off();
+  assert.deepEqual(c.removed, [ch]);
+  off();
+  assert.equal(c.removed.length, 1);
+});
+
+test('importLegacyOrders: chunks of 200 and sums results', async () => {
+  const sizes = [];
+  const c = fakeClient({ rpc: { import_legacy_orders: (p) => {
+    sizes.push(p.p_orders.length);
+    return { data: { inserted: p.p_orders.length - 1, skipped: 1, skipped_reasons: [{ legacy_id: 'x' }], warnings: [{ code: 'W' }] }, error: null };
+  } } });
+  const orders = Array.from({ length: 450 }, (_, i) => ({ legacy_id: String(i) }));
+  const r = await api(c).importLegacyOrders({ workspaceId: WS1, orders });
+  assert.deepEqual(sizes, [200, 200, 50]);
+  assert.equal(r.inserted, 447); assert.equal(r.skipped, 3);
+  assert.equal(r.skipped_reasons.length, 3); assert.equal(r.warnings.length, 3);
+  assert.equal(c.rpcCalls[0][1].p_workspace, WS1);
+});
+
+test('telegramTest: ok, and Vietnamese message on failure', async () => {
+  const c = fakeClient({ invoke: async (n, o) => { assert.equal(n, 'telegram-test'); assert.deepEqual(o.body, { workspace_id: WS1 }); return { data: { ok: true }, error: null }; } });
+  assert.deepEqual(await api(c).telegramTest(WS1), { ok: true });
+  const bad = fakeClient({ invoke: async () => ({ data: null, error: { message: 'x', context: { json: async () => ({ message: 'Chưa có chat Telegram' }) } } }) });
+  await assert.rejects(api(bad).telegramTest(WS1), (e) => e instanceof OrdersApiError && e.message === 'Chưa có chat Telegram');
+});
+
+test('signIn / session / signOut', async () => {
+  const c = fakeClient();
+  const a = api(c, memStorage(), { location: { href: 'https://h.io/codi/don-hang-staging/?x=1#y' } });
+  await a.signIn('a@b.vn');
+  assert.deepEqual(c.rpcCalls[0], ['signInWithOtp', { email: 'a@b.vn', options: { emailRedirectTo: 'https://h.io/codi/don-hang-staging/', shouldCreateUser: false } }]);
+  assert.equal((await a.session()).access_token, 't');
+  await a.signOut();
+  assert.deepEqual(c.rpcCalls[1], ['signOut', { scope: 'local' }]);
+});
+
+test('customerLinkUrl / defaultLinkBase / shareMessage', () => {
+  assert.equal(customerLinkUrl('TOK', 'https://h.io/codi/'), 'https://h.io/codi/don/#TOK');
+  assert.equal(customerLinkUrl('TOK', 'https://h.io/codi'), 'https://h.io/codi/don/#TOK');
+  assert.equal(defaultLinkBase({ origin: 'https://h.io', pathname: '/Codi/don-hang-staging/index.html' }), 'https://h.io/Codi');
+  assert.equal(defaultLinkBase({ origin: 'https://h.io', pathname: '/don-hang-staging/' }), 'https://h.io');
+  assert.equal(customerLinkUrl('T', undefined, { origin: 'https://h.io', pathname: '/Codi/don-hang-staging/' }), 'https://h.io/Codi/don/#T');
+  assert.equal(shareMessage({ customerName: 'Lan', orderCode: 'C-01', url: 'https://u/#t' }),
+    'Chào Lan, shop gửi link theo dõi đơn C-01: https://u/#t');
+});

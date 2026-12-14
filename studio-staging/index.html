@@ -1429,7 +1429,7 @@ window.CODI_CLOUD = {
 
             const data = await callN8nWebhook(payload);
             bar.style.width = '85%';
-            stepTxt.textContent = 'Đang nhận kế hoạch bài viết từ Gemini...';
+            stepTxt.textContent = 'Đang nhận kế hoạch bài viết từ Claude...';
 
             const rawPosts = Array.isArray(data) ? data : (Array.isArray(data.posts) ? data.posts : []);
             if (rawPosts.length === 0) {
@@ -1469,7 +1469,7 @@ window.CODI_CLOUD = {
             return;
           } catch (err) {
             modal.classList.add('hidden');
-            showToast(`Lỗi gọi n8n (${err.message}). Kiểm tra workflow đã Publish & API Key Gemini chưa.`, 'error');
+            showToast(`Lỗi gọi n8n (${err.message}). Kiểm tra workflow đã Publish & khoá Claude đã cấu hình chưa.`, 'error');
             return;
           }
         }
@@ -2235,7 +2235,7 @@ window.CODI_CLOUD = {
           btn.textContent = 'Đang test...';
         }
 
-        showToast('Đang test kết nối tới n8n + Gemini...', 'ai');
+        showToast('Đang test kết nối tới Claude...', 'ai');
         try {
           const data = await callN8nWebhook({
             action: 'rewrite_caption',
@@ -2243,7 +2243,7 @@ window.CODI_CLOUD = {
             tone: state.settings.tone || 'Gần gũi tự nhiên'
           });
           if (data && (data.status === 'ok' || data.caption)) {
-            showToast('Kết nối n8n + Gemini thành công 100%!');
+            showToast('Kết nối Claude thành công 100%!');
           } else {
             showToast('n8n đã phản hồi, nhưng định dạng dữ liệu chưa khớp.', 'error');
           }

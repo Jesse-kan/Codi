@@ -5,6 +5,6 @@
   "scripts": {
     "test": "node --test \"tests/*.test.mjs\"",
     "test:db": "bash scripts/test-db.sh",
-    "test:fn": "deno test --allow-read supabase/functions/_shared/"
+    "test:fn": "deno test --allow-read supabase/functions/_shared/ supabase/functions/fx-rates/"
   }
 }

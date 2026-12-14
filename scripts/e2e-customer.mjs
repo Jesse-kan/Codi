@@ -1,6 +1,6 @@
 // E2E for the customer page don/ at 390px. order-link is stubbed at network level (page.route), external hosts are
-// aborted; the QR CDN script is replaced by a shim that asks this server (node "qrcode") to draw the payload, so the
-// QR is a real code for the real VietQR payload.
+// aborted. The page loads the REAL vendored don/vendor/qrcode.min.js, and the drawn QR is decoded back with jsQR and
+// compared with the payload, so a missing or broken library fails the run.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import { vietQrPayload, transferNote, depositFor } from '../shared/money.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const QR = require('qrcode');
+const jsQR = require('jsqr');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.env.E2E_SHOTS || path.join(process.env.TMPDIR || '/tmp', 'codi-e2e-customer');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -18,11 +18,6 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const MIME = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/__qr') {
-    res.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
-    res.end(await QR.toDataURL(url.searchParams.get('p') || '', { errorCorrectionLevel: 'M', margin: 2, width: 480 }));
-    return;
-  }
   if (url.pathname === '/__img.svg') {
     res.writeHead(200, { 'content-type': MIME['.svg'] });
     res.end('<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112"><rect width="112" height="112" fill="#c7d2fe"/><circle cx="56" cy="56" r="28" fill="#4f46e5"/></svg>');
@@ -62,15 +57,17 @@ const check = (name, ok, extra = '') => { results.push(ok); console.log(`${ok ? 
 let state; // { mode, view, calls[] }
 const browser = await chromium.launch();
 try {
-  async function open(mode, v, hash = '#' + TOKEN) {
+  async function open(mode, v, hash = '#' + TOKEN, opts = {}) {
     state = { mode, view: v, calls: [] };
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     const logs = [];
     page.on('console', (m) => logs.push(m.text()));
     page.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));
-    await page.route('https://cdn.jsdelivr.net/**', (r) => r.fulfill({ contentType: 'text/javascript', body: `window.QRCode={toDataURL:(p)=>fetch('${base}/__qr?p='+encodeURIComponent(p)).then(r=>r.text())};` }));
-    await page.route((u) => !['127.0.0.1', 'localhost'].includes(u.hostname) && !u.hostname.endsWith('supabase.co') && u.hostname !== 'cdn.jsdelivr.net', (r) => r.abort());
+    const external = [];
+    await page.route((u) => !['127.0.0.1', 'localhost'].includes(u.hostname) && !u.hostname.endsWith('supabase.co'), (r) => { external.push(new URL(r.request().url()).hostname); return r.abort(); });
+    if (opts.noQrLib) await page.route('**/don/vendor/qrcode.min.js', (r) => r.abort());
+    page.__external = external;
     await page.route('https://eacmockbnbtamfsxrmmc.supabase.co/functions/v1/order-link', async (r) => {
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, OPTIONS' };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
@@ -92,6 +89,19 @@ try {
   }
   const noHScroll = (page) => page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
   const small = (page) => page.$$eval('button', (n) => n.filter((x) => { const r = x.getBoundingClientRect(); return r.width && r.height && r.height < 44; }).map((x) => x.textContent.trim()));
+  // Reads the drawn QR back through a canvas and decodes it with jsQR.
+  async function decodeQr(page) {
+    const d = await page.evaluate(async () => {
+      const im = document.querySelector('img.qr');
+      await im.decode();
+      const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+      const px = g.getImageData(0, 0, c.width, c.height);
+      return { w: c.width, h: c.height, data: Array.from(px.data) };
+    });
+    const r = jsQR(Uint8ClampedArray.from(d.data), d.w, d.h);
+    return r ? r.data : null;
+  }
   const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: true });
   async function layout(page, label) {
     const w = await noHScroll(page);
@@ -104,7 +114,10 @@ try {
   {
     const { page, ctx, logs } = await open('live', view());
     await page.waitForSelector('img.qr[src^="data:image/png"]');
-    check('token removed from address bar', !page.url().includes(TOKEN) && !page.url().includes('#'), page.url());
+    check('token stays in the fragment', page.url().endsWith('#' + TOKEN), page.url());
+    check('drawn QR decodes to the VietQR payload', (await decodeQr(page)) === state.view.qr.payload);
+    check('no third-party requests except web fonts', page.__external.every((h) => /^fonts\.g(oogleapis|static)\.com$/.test(h)), page.__external.join(','));
+    check('token is not written into the DOM', !(await page.content()).includes(TOKEN));
     check('request carries the token in the POST body only (no-store is asserted in unit tests)', state.calls[0].token === '<TOKEN>' && state.calls[0].action === 'view');
     check('page meta noindex + no-referrer', (await page.getAttribute('meta[name=robots]', 'content')) === 'noindex' && (await page.getAttribute('meta[name=referrer]', 'content')) === 'no-referrer');
     await layout(page, 'waiting deposit');
@@ -114,7 +127,8 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-pct="70"]')?.getAttribute('aria-pressed') === 'true');
     await page.waitForSelector('img.qr[src^="data:image/png"]');
     const t = await page.innerText('.due-amt');
-    check('70% updates amount (861.001đ) and the QR', t === '861.001đ' && (await page.getAttribute('img.qr', 'src')) !== qr1, t);
+    const dec = await decodeQr(page);
+    check('70% updates amount (861.001đ) and the QR payload amount', t === '861.001đ' && (await page.getAttribute('img.qr', 'src')) !== qr1 && dec === state.view.qr.payload && /5406861001/.test(dec), `${t} ${dec}`);
     check('choose_deposit sent pct 70', state.calls.some((c) => c.action === 'choose_deposit' && c.pct === 70));
     await shot(page, '2-cho-coc-70');
     // report: double click => one request, button text changes
@@ -125,7 +139,11 @@ try {
     check('report button disabled afterwards', await page.getByRole('button', { name: 'Đã báo shop, chờ shop xác nhận' }).isDisabled());
     await layout(page, 'report open');
     await shot(page, '3-da-bao');
-    // reload keeps nothing: token is gone
+    // reload: the fragment is still there, so the order comes back
+    const before = state.calls.length;
+    await page.reload();
+    await page.waitForSelector('.pay');
+    check('reload re-fetches the order and does not show the 404 message', state.calls.length > before && state.calls[state.calls.length - 1].action === 'view' && !(await page.innerText('#app')).includes('Link không còn hiệu lực'));
     check('no token or console output leaks', logs.every((l) => !l.includes(TOKEN)), logs.join('|'));
     await ctx.close();
   }
@@ -194,6 +212,16 @@ try {
     await page.getByRole('button', { name: 'Thử lại' }).click();
     await page.waitForSelector('.pay');
     check('retry recovers using the token kept in memory', state.calls.length === 2 && state.calls[1].token === '<TOKEN>');
+    await ctx.close();
+  }
+
+  // 6b. QR library fails to load -> text fallback with bank info
+  {
+    const { page, ctx } = await open('static', view(), '#' + TOKEN, { noQrLib: true });
+    await page.waitForSelector('.qr-fallback');
+    const t = await page.innerText('#app');
+    check('QR library missing: fallback text and bank number, no broken image', /Không tạo được mã QR/.test(t) && /0123456789/.test(t) && (await page.locator('img.qr').count()) === 0);
+    await shot(page, '10-khong-co-qr');
     await ctx.close();
   }
 

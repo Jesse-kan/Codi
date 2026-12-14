@@ -10,7 +10,7 @@
     "e2e:customer": "node scripts/e2e-customer.mjs"
   },
   "devDependencies": {
-    "linkedom": "^0.18.15",
-    "qrcode": "^1.5.3"
+    "jsqr": "^1.4.0",
+    "linkedom": "^0.18.15"
   }
 }

@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <!-- Same pinned QR renderer as the live Codi app (index.html); draws the QR locally from the payload. -->
-  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <!-- QR renderer vendored on the same origin (qrcode 1.4.4, MIT; see vendor/README.md). Draws the QR locally from the payload. -->
+  <script src="./vendor/qrcode.min.js"></script>
   <style>
     :root { --ink:#0f172a; --muted:#475569; --accent:#4f46e5; --accent-dark:#3730a3; --accent-soft:#eef2ff; --ground:#f6f7fb; --line:#e2e8f0; --bad:#b91c1c; --ok:#047857; }
     * { box-sizing:border-box; }

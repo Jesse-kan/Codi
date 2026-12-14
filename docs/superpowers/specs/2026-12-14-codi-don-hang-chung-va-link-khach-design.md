@@ -1,6 +1,6 @@
 # Codi — Đơn hàng dùng chung, quy đổi tiền tệ và link cho khách
 
-Ngày: 2026-12-14 · Trạng thái: bản nháp chờ duyệt
+Ngày: 2026-12-14 · Trạng thái: chờ người dùng duyệt
 
 ## 1. Mục đích và lý do
 
@@ -90,7 +90,7 @@ Mẫu: https://claude.ai/artifact/Hcj3zKUDEydNYXECwtwUbq (mục "Bản chốt �
 - Trang khách chỉ hiện: tên shop, mã đơn, tên khách, các món (tên, phân loại, số lượng, ảnh, giá bán), tổng tiền, bước tiến độ, các mã vận đơn, mức cọc đã chọn, số đã trả, số còn lại, mã QR, nội dung chuyển khoản, chính sách cọc. **Không** hiện số điện thoại đầy đủ, ghi chú nội bộ, giá nhập, lợi nhuận hay tỷ giá nội bộ.
 - Khách được chọn mức cọc từ 50% đến 100%, không cho nhập dưới 50%. Sau khi chủ shop đã xác nhận nhận cọc, khách không đổi được mức cọc nữa.
 - Nút "Tôi đã chuyển khoản" tạo một "báo chuyển khoản" gồm số tiền khách định chuyển và thời điểm. App gửi thông báo Telegram cho shop và hiện thẻ chờ xác nhận. Thao tác này **không** tự đổi trạng thái đơn.
-- Khi hàng về và chủ shop chuyển đơn sang bước "Về kho", link hiện mã QR tất toán cho phần còn lại.
+- Khi chuyển đơn sang bước "Về kho", app **bắt chủ shop nhập phí ship nội địa Việt Nam** (được nhập 0). Sau đó link hiện dòng "Phí ship" riêng và mã QR tất toán. Số tất toán = tổng đơn − tổng đã trả + phí ship. Đây là lựa chọn của người dùng.
 
 ### 7.4 Mã vận đơn
 
@@ -123,7 +123,7 @@ Mẫu: https://claude.ai/artifact/Hcj3zKUDEydNYXECwtwUbq (mục "Bản chốt �
 - Mỗi đơn có **sổ thanh toán**: một đơn có thể có nhiều lần trả. Mỗi lần trả là một dòng gồm số tiền thực nhận, người xác nhận và thời điểm.
 - Mức cọc chủ shop chọn khi lên đơn chỉ là **mức chọn sẵn** trên link. Khách được đổi trong khoảng 50–100% cho đến khi có lần trả đầu tiên được xác nhận.
 - Đơn chuyển sang "Đã cọc" khi tổng tiền đã xác nhận **≥ 50%** tổng đơn. Nếu thấp hơn, đơn vẫn ở "Chờ cọc" và hiện "đã trả một phần".
-- Khi tổng tiền đã xác nhận **≥ số phải trả** thì app gợi ý chuyển sang "Hoàn tất". Chủ shop bấm xác nhận.
+- Khi tổng tiền đã xác nhận **≥ số phải trả** (tổng đơn + phí ship) thì app gợi ý chuyển sang "Hoàn tất". Chủ shop bấm xác nhận.
 - Sau khi đã có lần trả được xác nhận, nút "Cập nhật tỷ giá" bị khóa, để số tiền khách đã thấy không bao giờ thay đổi.
 
 ### 7.10 Quyền trong workspace (đề xuất của Claude)

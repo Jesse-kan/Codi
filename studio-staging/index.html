@@ -385,7 +385,7 @@
     </section>
 
     <!-- ==================== FIXED BOTTOM NAVIGATION ==================== -->
-    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] grid grid-cols-4 gap-1">
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] grid grid-cols-5 gap-1">
       <button type="button" data-tab-btn="vault" onclick="switchTab('vault')" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-indigo-600 bg-indigo-50/80 transition">
         <i data-lucide="shirt" class="w-5 h-5"></i>
         <span class="text-[11px] font-bold">Kho đồ</span>
@@ -408,6 +408,11 @@
         <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
         <span class="text-[11px] font-bold">Cài đặt</span>
       </button>
+
+      <a href="../don-hang-staging/" class="flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
+        <i data-lucide="receipt" class="w-5 h-5"></i>
+        <span class="text-[11px] font-bold">Đơn hàng</span>
+      </a>
     </nav>
   </div>
 
@@ -580,7 +585,13 @@ window.CODI_CLOUD = {
   <script>
 (() => {
   const config = window.CODI_CLOUD;
-  if (!config?.url || !config.publishableKey || !config.workspaceId) return;
+  // Active shop chosen on the orders page wins; CODI_CLOUD.workspaceId is only the fallback.
+  const workspaceId = () => {
+    let stored = null;
+    try { stored = localStorage.getItem("codi_active_workspace"); } catch { /* blocked storage */ }
+    return stored || config.workspaceId;
+  };
+  if (!config?.url || !config.publishableKey || !workspaceId()) return;
 
   let clientPromise;
   const client = () => clientPromise ??= import("https://esm.sh/@supabase/supabase-js@2.95.3")
@@ -602,7 +613,7 @@ window.CODI_CLOUD = {
         apikey: config.publishableKey,
         "content-type": "application/json"
       },
-      body: JSON.stringify({ ...fields, action, workspace_id: config.workspaceId })
+      body: JSON.stringify({ ...fields, action, workspace_id: workspaceId() })
     });
     const result = await response.json();
     if (!response.ok) {
@@ -622,7 +633,7 @@ window.CODI_CLOUD = {
   async function uploadImage(file) {
     const suffix = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
     if (!suffix || file.size > 5 * 1024 * 1024) throw new Error("Chọn ảnh JPG, PNG hoặc WebP, tối đa 5 MB.");
-    const path = config.workspaceId + "/" + crypto.randomUUID() + "." + suffix;
+    const path = workspaceId() + "/" + crypto.randomUUID() + "." + suffix;
     const { error } = await (await client()).storage.from("studio-images")
       .upload(path, file, { contentType: file.type });
     if (error) throw error;

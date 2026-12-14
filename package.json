@@ -6,6 +6,11 @@
     "test": "node --test \"tests/*.test.mjs\"",
     "test:db": "bash scripts/test-db.sh",
     "test:fn": "deno test --allow-read supabase/functions/_shared/ supabase/functions/fx-rates/",
-    "e2e:owner": "node scripts/e2e-owner.mjs"
+    "e2e:owner": "node scripts/e2e-owner.mjs",
+    "e2e:customer": "node scripts/e2e-customer.mjs"
+  },
+  "devDependencies": {
+    "linkedom": "^0.18.15",
+    "qrcode": "^1.5.3"
   }
 }

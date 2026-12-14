@@ -23,6 +23,7 @@
 - No tokens, keys or full bank numbers in logs or source. Telegram secrets stay `STUDIO_TELEGRAM_TOKEN` / `STUDIO_TELEGRAM_CHAT`.
 - UI: Be Vietnam Pro; ink `#0f172a`, muted `#475569`, accent `#4f46e5` / `#3730a3` / `#eef2ff`, ground `#f6f7fb`; mobile first at 390px. Layout per "Bản chốt" boards in https://claude.ai/artifact/Hcj3zKUDEydNYXECwtwUbq.
 - All user-facing copy is Vietnamese.
+- Multi-shop ready: new pages never hard-code a workspace id. The active shop comes from `my_workspaces()` after login. Telegram notifications go only to the shop's own `shop_settings.telegram_chat_id`; there is no fallback to another shop's chat.
 
 ## Review Focus
 
@@ -141,7 +142,8 @@ assert.ok(CURRENCIES.length >= 140);
 - Create: `supabase/migrations/20261214000100_orders_core.sql`, `supabase/tests/10_rls.test.sql`
 
 **Interfaces (tables; owners read them directly, all writes go through Task 4):**
-- `shop_settings(workspace_id uuid pk, shop_name, shop_phone, bank_id, bank_number, bank_owner, deposit_policy text, default_deposit_pct int default 50 check (50..100), updated_at)`
+- `shop_settings(workspace_id uuid pk, shop_name, shop_phone, bank_id, bank_number, bank_owner, deposit_policy text, default_deposit_pct int default 50 check (50..100), telegram_chat_id text, updated_at)`
+- `my_workspaces() returns table(workspace_id uuid, shop_name text)`: the shops where `auth.uid()` is an owner, with the name from `shop_settings`, or `null` if none is set.
 - `fx_rates(code text pk, vnd_per_unit numeric not null, fetched_at timestamptz)`: readable by `authenticated`, written only by `service_role`.
 - `fx_overrides(workspace_id, code, vnd_per_unit numeric > 0, updated_by uuid, updated_at, pk(workspace_id, code))`
 - `orders(id uuid pk, workspace_id, order_code text, customer_name, customer_phone, eta, notes, policy, currency text, exchange_rate numeric, rate_locked bool default false, sale_price bigint, profit bigint, deposit_pct int check 50..100, vn_ship bigint null, status text check in ('pending','deposited','completed','cancelled'), tracking_step int check 0..4, customer_token text unique not null, version int default 1, legacy_id text, created_by uuid, updated_by uuid, created_at, updated_at, unique(workspace_id, order_code), unique(workspace_id, legacy_id))`
@@ -161,6 +163,7 @@ assert.ok(CURRENCIES.length >= 140);
   - As `anon`: 0 rows everywhere.
   - As A: `insert into orders …` raises a permission error.
   - Deleting B and then A from W1 raises `LAST_OWNER` on A.
+  - As A: `my_workspaces()` returns exactly W1. As C: exactly W2. As `anon`: an error or no rows.
 - [ ] **Step 2:** Run `npm run test:db`. Expected: FAIL, because the relation does not exist.
 - [ ] **Step 3:** Implement the migration.
 - [ ] **Step 4:** Run `npm run test:db`. Expected: PASS.
@@ -202,20 +205,23 @@ assert.ok(CURRENCIES.length >= 140);
 ### Task 5: Public customer endpoint `order-link`
 
 **Files:**
-- Create: `supabase/functions/_shared/order_view.ts`, `supabase/functions/_shared/order_view.test.ts`, `supabase/functions/order-link/index.ts`
+- Create: `supabase/functions/_shared/order_view.ts`, `supabase/functions/_shared/order_view.test.ts`, `supabase/functions/order-link/index.ts`, `supabase/functions/telegram-test/index.ts`
 
 **Interfaces:**
 - `POST /functions/v1/order-link` with JSON body `{action: 'view'|'choose_deposit'|'report_transfer', token: string, pct?: number}`. It is deployed with `--no-verify-jwt` and uses the service role inside.
 - Response for every bad or unknown token: `404 {message: 'Link không còn hiệu lực. Vui lòng nhắn shop để nhận link mới.'}`. Tokens are checked against `/^[A-Za-z0-9_-]{43}$/` before any database query.
 - `toCustomerView(orderRow, items, tracking, payments, settings, openReports) -> CustomerView`, which returns only these keys: `{shopName, orderCode, customerName, items:[{name, variant, qty, subtotalVnd, imageUrl}], total, step, tracking:[{leg, code, carrier}], depositPct, paid:{deposit, settlement}, vnShip, due, dueKind:'deposit'|'settlement'|null, qr:{payload, note}|null, policy, status, reportOpen:boolean}`. Item images use signed URLs that last 1 hour. `due` and `qr` come from `shared/money.mjs`, imported through a relative path.
 - `choose_deposit` is allowed only while there is no deposit payment. It validates `pct` from 50 to 100.
-- `report_transfer` inserts a `payment_reports` row for the current `dueKind`, with `on conflict do nothing` against the open-report index. Only when a row was actually inserted does it send Telegram: `🔔 <customerName> báo đã chuyển <amount> cho đơn <orderCode> (<kind>)`. If Telegram fails, the call still returns `200 {reportOpen:true}` and logs `telegram_failed` without the token.
+- `report_transfer` inserts a `payment_reports` row for the current `dueKind`, with `on conflict do nothing` against the open-report index. Only when a row was actually inserted does it send Telegram, to `shop_settings.telegram_chat_id` of the order's shop with the bot token `STUDIO_TELEGRAM_TOKEN`, and only when that chat id is set: `🔔 <customerName> báo đã chuyển <amount> cho đơn <orderCode> (<kind>)`. If Telegram fails, the call still returns `200 {reportOpen:true}` and logs `telegram_failed` without the token.
 
 - [ ] **Step 1: Write failing deno tests** in `order_view.test.ts`:
   - The output of `toCustomerView` for a row that contains `notes`, `profit`, `exchange_rate`, `customer_phone` and `unit_price` has exactly the whitelisted keys. Assert with `Object.keys` deep-equal, and check that none of those values appears in `JSON.stringify(view)`.
   - At step 4 with a deposit of 615000 and a VN shipping fee of 30000: `due` is 645000 and `dueKind` is `'settlement'`.
   - **Review Focus 2:** `resolveToken('short')` and an unknown 43-character token both give the same 404 body.
+  - With two shops that have different chat ids, a report on shop 1's order calls Telegram with shop 1's chat id only. With no chat id set, Telegram is not called, and the report is still saved.
   - **Review Focus 4:** a handler test with a fake database and a fake Telegram. Calling `report_transfer` twice results in one insert and one Telegram call.
+- `telegram-test`: `POST {workspace_id}` with the owner's JWT. It checks ownership by calling `my_workspaces()` as the user, then sends "Codi: kết nối Telegram thành công cho shop {shop_name}" to that shop's chat id. It returns `{ok:true}`, or `400 {message:'Chưa nhập chat Telegram'}`, or `502 {message:'Telegram từ chối: {description}'}`.
+
 - [ ] **Step 2:** Run `npx deno@2 test supabase/functions/_shared/`. Expected: FAIL.
 - [ ] **Step 3:** Implement `order_view.ts`, and keep `index.ts` as thin wiring.
 - [ ] **Step 4:** Run the tests. Expected: PASS.
@@ -244,7 +250,7 @@ assert.ok(CURRENCIES.length >= 140);
 - Create: `supabase/functions/orders-sync/index.ts`
 
 **Interfaces:**
-- `POST /functions/v1/orders-sync` with header `x-sync-key` = the secret `ORDERS_SYNC_KEY` and body `{since: ISO string|null}`. It returns `{rows: [...], cursor: ISO}`.
+- `POST /functions/v1/orders-sync` with header `x-sync-key` = the secret `ORDERS_SYNC_KEY` and body `{workspace_id: uuid, since: ISO string|null}`. It returns only that shop's orders. It returns `{rows: [...], cursor: ISO}`.
 - Each row has the 18 columns of the `Codi_Orders` Apps Script header, in order (`index.html` `GAS_SCRIPT_CODE`), plus `Mã vận đơn` (codes joined with ` | `) and `Người cập nhật cuối`.
 - In the staging n8n workflow, add a branch on the existing 15-minute Schedule Trigger. It calls this function with the last cursor (kept in workflow static data), then does "Append or update row" into a new tab `Orders` of the test sheet `1yeJpvhEaJY5RAkr-Q4Ctn5dsj1noICeQqLjU4MXjr8M`, matching on `Mã đơn`. The production workflow is not touched.
 
@@ -257,10 +263,11 @@ assert.ok(CURRENCIES.length >= 140);
 
 **Files:**
 - Create: `don-hang-staging/index.html`, `don-hang-staging/orders-api.mjs`
-- Modify: `studio-staging/index.html` (add a nav item "Đơn hàng" → `../don-hang-staging/`)
+- Modify: `studio-staging/index.html` (add a nav item "Đơn hàng" → `../don-hang-staging/`; read the active shop from localStorage key `codi_active_workspace`, falling back to `CODI_CLOUD.workspaceId` only when that key is empty)
 
 **Interfaces:**
 - `orders-api.mjs` exports:
+  - `activeWorkspace() -> Promise<{id, shopName}|null>`: calls `my_workspaces()`. With one shop it stores that shop under `codi_active_workspace`. With several it returns the stored one if it is still valid, otherwise `null`, and the page then shows a shop picker. Also `setActiveWorkspace(id)`.
   - `signIn(email)`, `session()` and `signOut()`, using the same `CODI_CLOUD` config and supabase-js version as Studio. Same origin means the same session.
   - `listOrders({status?, q?})`, `getOrder(id)` and `todayCounts() -> {reportsOpen, toOrder, postsPending}`. For `postsPending`, reuse `studio-api` `read` and count posts with status `Draft`.
   - One wrapper per Task 4 RPC with the same parameter names in camelCase. Each one maps `VERSION_CONFLICT` to `class ConflictError {by, at}`, and `DEPOSIT_BELOW_FLOOR` to `class FloorError {shortBy}`.
@@ -273,9 +280,9 @@ assert.ok(CURRENCIES.length >= 140);
   - **Confirm deposit:** the amount is prefilled from the report. On `FloorError` show `Khách chuyển thiếu {shortBy} để đủ cọc 50%`, with a copy-message button.
   - **On `ConflictError`:** toast `Đơn vừa được {by} cập nhật — đã tải lại bản mới`, then reload the order.
 - Every order card and the order editor show the latest `order_activity` entry as `{actor_label} {action in Vietnamese} {HH:mm or dd/MM}`. The editor has a "Lịch sử" list with all entries.
-- **Cài đặt:** shop info and bank details (`save_settings`), the deposit policy, fx overrides (`set_fx_override`), and the member list with an email invite (reuse Studio's invite path from Task 0's `studio-api`).
+- **Cài đặt:** shop info and bank details (`save_settings`), the deposit policy, fx overrides (`set_fx_override`), a "Chat Telegram nhận thông báo" field with a "Gửi tin thử" button (calls `telegram-test`), and the member list with an email invite (reuse Studio's invite path from Task 0's `studio-api`).
 
-- [ ] **Step 1:** Write `tests/orders-api.test.mjs` with a fake supabase client. Assert that a `VERSION_CONFLICT` error from `rpc()` becomes a `ConflictError` with `by`, a `DEPOSIT_BELOW_FLOOR` error becomes a `FloorError` with `shortBy` 15000, and `listOrders({status:'pending'})` calls `.eq('status','pending')`.
+- [ ] **Step 1:** Write `tests/orders-api.test.mjs` with a fake supabase client. Assert that `activeWorkspace()` with one shop returns it and stores it, that with two shops and nothing stored it returns `null`, and that with zero shops it returns `null`. Also assert that a `VERSION_CONFLICT` error from `rpc()` becomes a `ConflictError` with `by`, a `DEPOSIT_BELOW_FLOOR` error becomes a `FloorError` with `shortBy` 15000, and `listOrders({status:'pending'})` calls `.eq('status','pending')`.
 - [ ] **Step 2:** Run `npm test`. Expected: FAIL.
 - [ ] **Step 3:** Implement `orders-api.mjs`, then the page.
 - [ ] **Step 4:** Run `npm test`. Expected: PASS. Serve the page with `npx http-server@14 . -p 8080` and open it in Playwright with the Supabase calls stubbed. At 390px wide there is no horizontal scroll, and the "Hôm nay", list and editor screens render with the sample data.
@@ -331,6 +338,7 @@ assert.ok(CURRENCIES.length >= 140);
 - [ ] **Step 1:** Push the branch and open a PR into `main`. After the user approves the merge, GitHub Pages serves `/Codi/don-hang-staging/` and `/Codi/don/`. If the Pages run gets stuck queued again, ask the user to re-save the Pages source in the repository settings.
 - [ ] **Step 2:** Walk through with the user, on two devices and with both owners:
   - log in
+  - in Cài đặt, enter the shop's Telegram chat and press "Gửi tin thử"
   - import old orders from the device that has them
   - create an order in CNY
   - send the link to a third phone

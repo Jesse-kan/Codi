@@ -403,6 +403,118 @@ begin
   assert pg_temp.errm($q$select public.import_legacy_orders('11111111-0000-0000-0000-000000000001', '{"a":1}')$q$) = 'INVALID_PAYLOAD', 'not an array';
 end $$;
 
+-- 8b. fix round 1: settlement due, edit guards, complete needs vn_ship
+do $$
+declare r jsonb; a uuid; b uuid; c uuid; e jsonb;
+begin
+  r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"SET1","sale_price":1000000}', null);
+  a := (r->>'id')::uuid;
+  r := public.confirm_deposit(a, 500000, 1);
+  -- deposit-only order: sale_price / deposit_pct frozen, vn_ship and other fields still editable
+  assert pg_temp.errm(format($q$select public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object('id', %L, 'sale_price', 900000), 2)$q$, a)) = 'ORDER_LOCKED', 'sale_price frozen after deposit';
+  assert pg_temp.errm(format($q$select public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object('id', %L, 'deposit_pct', 80), 2)$q$, a)) = 'ORDER_LOCKED', 'deposit_pct frozen after deposit';
+  r := public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object('id', a, 'sale_price', 1000000, 'deposit_pct', 70, 'vn_ship', 10000, 'customer_name', 'Moi'), 2);
+  assert (r->>'version')::int = 3 and (r->>'vn_ship')::bigint = 10000, 'same money values and vn_ship edit allowed before settlement';
+  r := public.set_step(a, 4, 20000, 3);
+  -- due = 1000000 + 20000 - 500000 = 520000
+  e := pg_temp.err(format('select public.confirm_settlement(%L, 519999, 4)', a));
+  assert e->>'m' = 'SETTLEMENT_BELOW_DUE' and (e->>'d')::jsonb->>'shortBy' = '1', 'below due: ' || coalesce(e::text, 'no error');
+  assert pg_temp.npay(a) = 1 and pg_temp.ver(a) = 4, 'refused settlement changes nothing';
+  r := public.confirm_settlement(a, 520000, 4);
+  assert jsonb_array_length(r->'payments') = 2, 'exact due accepted';
+  -- after settlement vn_ship is frozen
+  assert pg_temp.errm(format($q$select public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object('id', %L, 'vn_ship', 1), 5)$q$, a)) = 'ORDER_LOCKED', 'vn_ship frozen via save_order';
+  assert pg_temp.errm(format('select public.set_step(%L, 4, 1, 5)', a)) = 'ORDER_LOCKED', 'vn_ship frozen via set_step';
+  r := public.set_step(a, 3, 20000, 5);
+  assert (r->>'tracking_step')::int = 3, 'same vn_ship in set_step is fine';
+  r := public.set_step(a, 4, 20000, 6);
+  r := public.complete_order(a, 7);
+  assert r->>'status' = 'completed', 'completed';
+  assert pg_temp.errm(format($q$select public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object('id', %L, 'notes', 'x'), 8)$q$, a)) = 'INVALID_STATE', 'completed order not editable';
+  assert pg_temp.errm(format($q$select public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object('id', %L, 'notes', 'x'), 4)$q$, current_setting('t.can')::uuid)) = 'INVALID_STATE', 'cancelled order not editable';
+  -- overpayment accepted
+  r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"SET2","sale_price":1000}', null);
+  b := (r->>'id')::uuid;
+  r := public.confirm_deposit(b, 500, 1);
+  r := public.set_step(b, 4, 0, 2);
+  r := public.confirm_settlement(b, 700, 3);
+  assert (r->'payments'->1->>'amount')::bigint = 700, 'overpay accepted';
+  -- complete needs vn_ship even when fully paid by a 100% deposit
+  r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"SET3","sale_price":1000,"deposit_pct":100}', null);
+  c := (r->>'id')::uuid;
+  r := public.confirm_deposit(c, 1000, 1);
+  assert pg_temp.errm(format('select public.complete_order(%L, 2)', c)) = 'VN_SHIP_REQUIRED', 'complete without vn_ship';
+  r := public.set_step(c, 4, 0, 2);
+  assert (public.complete_order(c, 3))->>'status' = 'completed', 'complete after vn_ship 0';
+end $$;
+
+-- 8c. import rules and warnings
+do $$
+declare r jsonb; w jsonb;
+begin
+  r := public.import_legacy_orders('11111111-0000-0000-0000-000000000001', jsonb_build_array(
+    jsonb_build_object('legacy_id', 'W-1', 'order_code', 'WC1', 'status', 'deposited', 'sale_price', 1000),
+    jsonb_build_object('legacy_id', 'W-2', 'order_code', 'WC2', 'status', 'deposited', 'sale_price', 1000, 'deposit_amount', 499),
+    jsonb_build_object('legacy_id', 'W-3', 'order_code', 'WC3', 'status', 'deposited', 'sale_price', 1000, 'deposit_amount', 1001),
+    jsonb_build_object('legacy_id', 'W-4', 'order_code', 'WC4', 'status', 'pending', 'sale_price', 1000, 'deposit_amount', 600),
+    jsonb_build_object('legacy_id', 'W-5', 'order_code', 'WC5', 'status', 'pending', 'sale_price', 1000, 'tracking_step', 4),
+    jsonb_build_object('legacy_id', 'W-6', 'order_code', 'WC6', 'status', 'completed', 'sale_price', 1000, 'deposit_amount', 1000, 'vn_ship', 0),
+    jsonb_build_object('legacy_id', 'W-7', 'order_code', 'WC7', 'status', 'completed', 'sale_price', 1000, 'deposit_amount', 600),
+    jsonb_build_object('legacy_id', 'W-8', 'order_code', 'WC8', 'status', 'completed', 'sale_price', 1000, 'deposit_amount', 1000, 'vn_ship', 5),
+    jsonb_build_object('legacy_id', 'W-9', 'order_code', 'WC9', 'status', 'completed', 'sale_price', 1000, 'deposit_amount', 600, 'settlement_amount', 400),
+    jsonb_build_object('legacy_id', 'W-10', 'order_code', 'WC10', 'status', 'deposited', 'sale_price', 1000, 'deposit_amount', 500)));
+  assert (r->>'inserted')::int = 10 and (r->>'skipped')::int = 0, 'all kept: ' || r::text;
+  w := r->'warnings';
+  assert jsonb_array_length(w) = 7, 'warning count: ' || w::text;
+  assert exists (select 1 from jsonb_array_elements(w) x where x->>'legacy_id' = 'W-1' and x->>'code' = 'NO_DEPOSIT_AMOUNT' and x->>'order_code' = 'WC1' and x->>'message' is not null);
+  assert exists (select 1 from jsonb_array_elements(w) x where x->>'legacy_id' = 'W-2' and x->>'code' = 'DEPOSIT_OUT_OF_RANGE');
+  assert exists (select 1 from jsonb_array_elements(w) x where x->>'legacy_id' = 'W-3' and x->>'code' = 'DEPOSIT_OUT_OF_RANGE');
+  assert exists (select 1 from jsonb_array_elements(w) x where x->>'legacy_id' = 'W-4' and x->>'code' = 'DEPOSIT_IGNORED_PENDING');
+  assert exists (select 1 from jsonb_array_elements(w) x where x->>'legacy_id' = 'W-5' and x->>'code' = 'VN_SHIP_DEFAULTED');
+  assert exists (select 1 from jsonb_array_elements(w) x where x->>'legacy_id' = 'W-7' and x->>'code' = 'COMPLETED_DOWNGRADED');
+  assert exists (select 1 from jsonb_array_elements(w) x where x->>'legacy_id' = 'W-8' and x->>'code' = 'COMPLETED_DOWNGRADED');
+  assert (select count(*) from public.orders where legacy_id in ('W-1','W-2','W-3','W-4') and status = 'pending') = 4, 'rule-breaking deposits imported as pending';
+  assert (select count(*) from public.order_payments p join public.orders o on o.id = p.order_id where o.legacy_id in ('W-1','W-2','W-3','W-4','W-5')) = 0, 'no payment for those';
+  assert (select vn_ship from public.orders where legacy_id = 'W-5') = 0, 'vn_ship defaulted to 0';
+  assert (select status from public.orders where legacy_id = 'W-6') = 'completed', 'full deposit with ship 0 stays completed';
+  assert (select status from public.orders where legacy_id in ('W-7')) = 'deposited' and (select status from public.orders where legacy_id = 'W-8') = 'deposited', 'downgraded';
+  assert (select count(*) from public.order_payments p join public.orders o on o.id = p.order_id where o.legacy_id = 'W-7') = 1, 'downgraded keeps deposit';
+  assert (select status from public.orders where legacy_id = 'W-9') = 'completed'
+     and (select count(*) from public.order_payments p join public.orders o on o.id = p.order_id where o.legacy_id = 'W-9') = 2, 'settlement kept';
+  assert (select rate_locked from public.orders where legacy_id = 'W-10') and not (select rate_locked from public.orders where legacy_id = 'W-2'), 'rate_locked only with payment';
+  assert not exists (select 1 from public.order_payments p join public.orders o on o.id = p.order_id
+                     where o.legacy_id like 'W-%' and p.kind = 'deposit' and p.amount < (o.sale_price + 1) / 2), 'no payment below floor';
+  r := public.import_legacy_orders('11111111-0000-0000-0000-000000000001', '[{"legacy_id":"W-1","order_code":"WC1"},{"legacy_id":"W-2","order_code":"WC2"}]');
+  assert (r->>'inserted')::int = 0 and (r->>'skipped')::int = 2 and jsonb_array_length(r->'warnings') = 0, 'idempotent';
+  assert pg_temp.errm(format('select public.import_legacy_orders(%L, (select jsonb_agg(jsonb_build_object(%L, g::text, %L, g::text)) from generate_series(1,501) g))',
+          '11111111-0000-0000-0000-000000000001', 'legacy_id', 'order_code')) = 'INVALID_PAYLOAD', '501 orders rejected';
+  assert (select count(*) from public.orders where legacy_id ~ '^[0-9]+$') = 0, 'nothing imported from the rejected batch';
+end $$;
+
+-- 8d. workspace-level audit rows
+do $$
+declare n0 bigint; d jsonb;
+begin
+  n0 := (select count(*) from public.order_activity where order_id is null);
+  perform public.save_settings('11111111-0000-0000-0000-000000000001', '{"bank_number":"0123456789012"}');
+  assert (select count(*) from public.order_activity where order_id is null) = n0 + 1, 'exactly one settings row';
+  select detail, actor_label into d from public.order_activity where order_id is null and action = 'settings_changed' order by id desc limit 1;
+  assert d->'keys' ? 'bank_number', 'key name logged';
+  assert not exists (select 1 from public.order_activity where detail::text like '%0123456789012%'), 'value never logged';
+  assert (select actor_label from public.order_activity where order_id is null order by id desc limit 1) = 'a@shop1.test', 'actor label';
+  perform public.save_settings('11111111-0000-0000-0000-000000000001', '{"bank_number":"0123456789012"}');
+  assert (select count(*) from public.order_activity where order_id is null) = n0 + 1, 'unchanged save logs nothing';
+  n0 := (select count(*) from public.order_activity where action = 'fx_override_changed');
+  perform public.set_fx_override('11111111-0000-0000-0000-000000000001', 'JPY', 170);
+  perform public.set_fx_override('11111111-0000-0000-0000-000000000001', 'JPY', null);
+  assert (select count(*) from public.order_activity where order_id is null and action = 'fx_override_changed') = n0 + 2, 'fx rows';
+  assert not exists (select 1 from public.order_activity where action = 'fx_override_changed' and detail::text like '%170%'), 'fx value not logged';
+  assert pg_temp.errm($q$select public.set_fx_override('11111111-0000-0000-0000-000000000001', 'USD', -1)$q$) = 'INVALID_AMOUNT', 'negative rate';
+  assert pg_temp.errm($q$select public.set_fx_override('11111111-0000-0000-0000-000000000001', 'US', 1)$q$) = 'INVALID_PAYLOAD', 'bad code';
+  assert pg_temp.errm($q$select public.set_fx_override('11111111-0000-0000-0000-000000000001', 'US1', null)$q$) = 'INVALID_PAYLOAD', 'bad code on delete';
+  assert (select count(*) from public.orders o where pg_temp.nact(o.id) <> o.version) = 0, 'invariant still holds for orders';
+end $$;
+
 -- 9. non-owners: C (owner of W2), D (editor of W1), no-uid, A against W2: FORBIDDEN on every RPC
 reset role;
 insert into public.payment_reports(order_id, kind, amount, status)

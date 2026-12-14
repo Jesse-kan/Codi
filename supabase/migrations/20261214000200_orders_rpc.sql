@@ -49,7 +49,7 @@ as $$
       'tracking', coalesce((select jsonb_agg(to_jsonb(t) - 'order_id'
                                              order by case t.leg when 'cn' then 0 when 'intl' then 1 else 2 end, t.id)
                             from public.order_tracking t where t.order_id = o.id), '[]'::jsonb),
-      'payments', coalesce((select jsonb_agg(to_jsonb(p) - 'order_id' order by p.confirmed_at, p.kind desc)
+      'payments', coalesce((select jsonb_agg(to_jsonb(p) - 'order_id' order by p.confirmed_at, p.kind)
                             from public.order_payments p where p.order_id = o.id), '[]'::jsonb),
       'open_reports', coalesce((select jsonb_agg(to_jsonb(r) - 'order_id' order by r.created_at)
                                 from public.payment_reports r where r.order_id = o.id and r.status = 'open'), '[]'::jsonb),
@@ -188,6 +188,9 @@ begin
   end if;
   o := public._lock_order(o.id, p_expected_version);
 
+  if o.status in ('completed', 'cancelled') then
+    raise exception 'INVALID_STATE';
+  end if;
   if o.rate_locked and (
        (p_order ? 'currency' and (p_order->>'currency') is distinct from o.currency)
     or (p_order ? 'exchange_rate' and (p_order->>'exchange_rate')::numeric is distinct from o.exchange_rate)) then
@@ -195,6 +198,16 @@ begin
   end if;
   if o.tracking_step = 4 and p_order ? 'vn_ship' and p_order->>'vn_ship' is null then
     raise exception 'VN_SHIP_REQUIRED';
+  end if;
+  -- once any payment exists the money terms are frozen; vn_ship freezes with the settlement
+  if exists (select 1 from public.order_payments where order_id = o.id) and (
+       (p_order ? 'sale_price' and (p_order->>'sale_price')::numeric::bigint is distinct from o.sale_price)
+    or (p_order ? 'deposit_pct' and (p_order->>'deposit_pct')::numeric::int is distinct from o.deposit_pct)) then
+    raise exception 'ORDER_LOCKED';
+  end if;
+  if exists (select 1 from public.order_payments where order_id = o.id and kind = 'settlement')
+     and p_order ? 'vn_ship' and (p_order->>'vn_ship')::numeric::bigint is distinct from o.vn_ship then
+    raise exception 'ORDER_LOCKED';
   end if;
 
   begin
@@ -281,6 +294,10 @@ begin
   if p_step = 4 and p_vn_ship is null then
     raise exception 'VN_SHIP_REQUIRED';
   end if;
+  if p_vn_ship is not null and p_vn_ship is distinct from o.vn_ship
+     and exists (select 1 from public.order_payments where order_id = o.id and kind = 'settlement') then
+    raise exception 'ORDER_LOCKED';
+  end if;
   update public.orders set tracking_step = p_step, vn_ship = coalesce(p_vn_ship, vn_ship) where id = o.id;
   perform public._bump(o.id);
   perform public._log_activity(o.workspace_id, o.id, 'step_changed',
@@ -293,7 +310,7 @@ create function public.confirm_settlement(p_order uuid, p_amount bigint, p_expec
 returns jsonb
 language plpgsql volatile security definer set search_path = ''
 as $$
-declare o public.orders;
+declare o public.orders; due bigint;
 begin
   o := public._lock_order(p_order, p_expected_version);
   if o.status in ('completed', 'cancelled') then
@@ -311,6 +328,13 @@ begin
   if p_amount is null or p_amount <= 0 then
     raise exception 'INVALID_AMOUNT';
   end if;
+  -- due = sale_price + vn_ship - already paid; overpayment is accepted (owner records what arrived)
+  due := coalesce(o.sale_price, 0) + o.vn_ship
+         - (select coalesce(sum(amount), 0) from public.order_payments where order_id = o.id);
+  if p_amount < due then
+    raise exception 'SETTLEMENT_BELOW_DUE'
+      using detail = jsonb_build_object('shortBy', due - p_amount, 'due', due)::text;
+  end if;
   begin
     insert into public.order_payments(order_id, kind, amount, confirmed_by) values (o.id, 'settlement', p_amount, auth.uid());
   exception when unique_violation then
@@ -318,7 +342,7 @@ begin
   end;
   update public.payment_reports set status = 'confirmed' where order_id = o.id and kind = 'settlement' and status = 'open';
   perform public._bump(o.id);
-  perform public._log_activity(o.workspace_id, o.id, 'settlement_confirmed', jsonb_build_object('amount', p_amount));
+  perform public._log_activity(o.workspace_id, o.id, 'settlement_confirmed', jsonb_build_object('amount', p_amount, 'due', due));
   return public._order_json(o.id);
 end $$;
 
@@ -333,10 +357,13 @@ begin
   if o.status <> 'deposited' then
     raise exception 'INVALID_STATE';
   end if;
+  if o.vn_ship is null then
+    raise exception 'VN_SHIP_REQUIRED';
+  end if;
   select coalesce(sum(amount), 0) into paid from public.order_payments where order_id = o.id;
-  if paid < coalesce(o.sale_price, 0) + coalesce(o.vn_ship, 0) then
+  if paid < coalesce(o.sale_price, 0) + o.vn_ship then
     raise exception 'NOT_FULLY_PAID'
-      using detail = jsonb_build_object('paid', paid, 'due', coalesce(o.sale_price, 0) + coalesce(o.vn_ship, 0))::text;
+      using detail = jsonb_build_object('paid', paid, 'due', coalesce(o.sale_price, 0) + o.vn_ship)::text;
   end if;
   update public.orders set status = 'completed' where id = o.id;
   perform public._bump(o.id);
@@ -402,12 +429,13 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- settings and fx overrides
--- Workspace-level, not tied to an order: no order_activity row (its actions are order events).
+-- Workspace-level: logs an order_activity row with order_id NULL (key names only, no values),
+-- and only when something actually changed.
 create function public.save_settings(p_workspace uuid, p_settings jsonb)
 returns jsonb
 language plpgsql volatile security definer set search_path = ''
 as $$
-declare s public.shop_settings;
+declare s public.shop_settings; before jsonb; keys jsonb;
 begin
   if not public.is_shop_owner(p_workspace) then
     raise exception 'FORBIDDEN';
@@ -416,6 +444,7 @@ begin
     raise exception 'INVALID_PAYLOAD';
   end if;
   insert into public.shop_settings(workspace_id) values (p_workspace) on conflict (workspace_id) do nothing;
+  select to_jsonb(x) into before from public.shop_settings x where x.workspace_id = p_workspace;
   update public.shop_settings x set
     shop_name        = case when p_settings ? 'shop_name' then p_settings->>'shop_name' else x.shop_name end,
     shop_phone       = case when p_settings ? 'shop_phone' then p_settings->>'shop_phone' else x.shop_phone end,
@@ -429,6 +458,13 @@ begin
     updated_at       = clock_timestamp()
   where x.workspace_id = p_workspace
   returning * into s;
+  -- audit: key names only, never values (bank numbers etc.)
+  select coalesce(jsonb_agg(n.key order by n.key), '[]'::jsonb) into keys
+  from jsonb_each(to_jsonb(s)) n
+  where n.key <> 'updated_at' and n.value is distinct from before -> n.key;
+  if jsonb_array_length(keys) > 0 then
+    perform public._log_activity(p_workspace, null, 'settings_changed', jsonb_build_object('keys', keys));
+  end if;
   return to_jsonb(s);
 end $$;
 
@@ -441,17 +477,22 @@ begin
   if not public.is_shop_owner(p_workspace) then
     raise exception 'FORBIDDEN';
   end if;
-  if c = '' then
+  if c !~ '^[A-Z]{3}$' then
     raise exception 'INVALID_PAYLOAD';
+  end if;
+  if p_vnd_per_unit is not null and p_vnd_per_unit <= 0 then
+    raise exception 'INVALID_AMOUNT';
   end if;
   if p_vnd_per_unit is null then
     delete from public.fx_overrides where workspace_id = p_workspace and code = c;
+    perform public._log_activity(p_workspace, null, 'fx_override_changed', jsonb_build_object('keys', jsonb_build_array(c)));
     return jsonb_build_object('code', c, 'vnd_per_unit', null);
   end if;
   insert into public.fx_overrides(workspace_id, code, vnd_per_unit, updated_by, updated_at)
   values (p_workspace, c, p_vnd_per_unit, auth.uid(), clock_timestamp())
   on conflict (workspace_id, code) do update
     set vnd_per_unit = excluded.vnd_per_unit, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
+  perform public._log_activity(p_workspace, null, 'fx_override_changed', jsonb_build_object('keys', jsonb_build_array(c)));
   return jsonb_build_object('code', c, 'vnd_per_unit', p_vnd_per_unit);
 end $$;
 
@@ -464,7 +505,10 @@ end $$;
 -- without it the order is left as is (completed, only the deposit recorded).
 -- Orders that cannot be imported (missing legacy_id/order_code, already imported, duplicate
 -- order_code, any other error) are skipped individually and listed in skipped_reasons;
--- the rest still import. The JS side (Task 9) does the cleaning.
+-- the rest still import. Rule-breaking legacy data is normalised and reported in `warnings`
+-- ({legacy_id, order_code, code, message}): NO_DEPOSIT_AMOUNT, DEPOSIT_OUT_OF_RANGE,
+-- DEPOSIT_IGNORED_PENDING, VN_SHIP_DEFAULTED, COMPLETED_DOWNGRADED. A payment below the 50%
+-- floor is never stored. More than 500 orders per call -> INVALID_PAYLOAD (send chunks <= 200).
 create function public.import_legacy_orders(p_workspace uuid, p_orders jsonb)
 returns jsonb
 language plpgsql volatile security definer set search_path = ''
@@ -472,12 +516,16 @@ as $$
 declare
   it jsonb; oid uuid; inserted int := 0; skipped jsonb := '[]'::jsonb;
   code text; lid text; st text; dep numeric; stl numeric; reason text; def_pct int;
+  warnings jsonb := '[]'::jsonb; w jsonb; sale numeric; vship numeric; step int;
 begin
   if not public.is_shop_owner(p_workspace) then
     raise exception 'FORBIDDEN';
   end if;
   if p_orders is null or jsonb_typeof(p_orders) <> 'array' then
     raise exception 'INVALID_PAYLOAD';
+  end if;
+  if jsonb_array_length(p_orders) > 500 then
+    raise exception 'INVALID_PAYLOAD';   -- Task 9 sends chunks of <= 200
   end if;
   select default_deposit_pct into def_pct from public.shop_settings where workspace_id = p_workspace;
 
@@ -501,14 +549,39 @@ begin
         st := coalesce(it->>'status', 'pending');
         dep := coalesce(it->>'deposit_amount', it->>'depositAmount')::numeric;
         stl := coalesce(it->>'settlement_amount', it->>'settlementAmount')::numeric;
+        sale := (it->>'sale_price')::numeric;
+        vship := (it->>'vn_ship')::numeric;
+        step := coalesce((it->>'tracking_step')::numeric::int, 0);
+        w := '[]'::jsonb;
+        if st = 'pending' and dep is not null and dep > 0 then
+          dep := null;
+          w := w || jsonb_build_array(jsonb_build_object('code', 'DEPOSIT_IGNORED_PENDING', 'message', 'pending order carried a deposit amount; ignored'));
+        end if;
+        if st in ('deposited', 'completed') then
+          if dep is null or dep <= 0 then
+            st := 'pending'; dep := null;
+            w := w || jsonb_build_array(jsonb_build_object('code', 'NO_DEPOSIT_AMOUNT', 'message', 'status ' || coalesce(it->>'status', '') || ' without deposit amount; imported as pending'));
+          elsif sale is null or dep < ((sale::bigint + 1) / 2) or dep > sale then
+            st := 'pending'; dep := null;
+            w := w || jsonb_build_array(jsonb_build_object('code', 'DEPOSIT_OUT_OF_RANGE', 'message', 'deposit below 50% floor or above sale price; imported as pending without payment'));
+          end if;
+        end if;
+        if step = 4 and vship is null then
+          vship := 0;
+          w := w || jsonb_build_array(jsonb_build_object('code', 'VN_SHIP_DEFAULTED', 'message', 'step 4 without vn_ship; set to 0'));
+        end if;
+        if st = 'completed' and not (stl is not null and stl > 0) and not (dep = sale and coalesce(vship, 0) = 0) then
+          st := 'deposited';
+          w := w || jsonb_build_array(jsonb_build_object('code', 'COMPLETED_DOWNGRADED', 'message', 'completed without settlement payment; imported as deposited'));
+        end if;
         insert into public.orders(workspace_id, order_code, customer_name, customer_phone, eta, notes, policy,
                                   currency, exchange_rate, sale_price, profit, deposit_pct, vn_ship, status,
                                   tracking_step, customer_token, version, legacy_id, created_by, updated_by)
         values (p_workspace, code, it->>'customer_name', it->>'customer_phone', it->>'eta', it->>'notes',
                 it->>'policy', it->>'currency', (it->>'exchange_rate')::numeric,
-                (it->>'sale_price')::numeric::bigint, (it->>'profit')::numeric::bigint,
-                coalesce((it->>'deposit_pct')::numeric::int, def_pct, 50), (it->>'vn_ship')::numeric::bigint, st,
-                coalesce((it->>'tracking_step')::numeric::int, 0),
+                sale::bigint, (it->>'profit')::numeric::bigint,
+                coalesce((it->>'deposit_pct')::numeric::int, def_pct, 50), vship::bigint, st,
+                step,
                 public._new_customer_token(), 1, lid, auth.uid(), auth.uid())
         returning id into oid;
         perform public._replace_children(oid, it);
@@ -523,6 +596,9 @@ begin
         end if;
         perform public._log_activity(p_workspace, oid, 'created', jsonb_build_object('imported', true, 'legacy_id', lid));
         inserted := inserted + 1;
+        select coalesce(jsonb_agg(x || jsonb_build_object('legacy_id', lid, 'order_code', code)), '[]'::jsonb)
+          into w from jsonb_array_elements(w) x;
+        warnings := warnings || w;
       exception when others then
         reason := case when sqlerrm = 'INVALID_AMOUNT' or sqlerrm = 'INVALID_DEPOSIT_PCT' then sqlerrm
                        else 'INVALID: ' || sqlerrm end;
@@ -534,7 +610,7 @@ begin
     end if;
   end loop;
 
-  return jsonb_build_object('inserted', inserted, 'skipped', jsonb_array_length(skipped), 'skipped_reasons', skipped);
+  return jsonb_build_object('inserted', inserted, 'skipped', jsonb_array_length(skipped), 'skipped_reasons', skipped, 'warnings', warnings);
 end $$;
 
 -- ---------------------------------------------------------------- privileges

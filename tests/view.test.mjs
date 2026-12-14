@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   esc, statusLabel, stepLabel, actionLabel, formatVnd, formatWhen, activityLine,
-  orderCardHtml, reportCardHtml, shortfallMessage, STATUS_CHIPS, parseMoneyInput, parseRateInput,
+  orderCardHtml, reportCardHtml, shortfallMessage, STATUS_CHIPS, parseMoneyInput, parseRateInput, formatRateInput,
 } from '../don-hang-staging/view.mjs';
 
 test('statusLabel maps the four statuses, unknown passes through escaped-safe text', () => {
@@ -140,4 +140,10 @@ test('parseRateInput: vi-VN rate parsing', () => {
 
 test('parseMoneyInput rejects a decimal comma', () => {
   assert.ok(Number.isNaN(parseMoneyInput('615.000,00')));
+});
+
+test('formatRateInput round-trips through parseRateInput', () => {
+  for (const x of [0.15, 165.5, 3650, 25400.5, 0.000123]) assert.equal(parseRateInput(formatRateInput(x)), x, String(x));
+  assert.equal(formatRateInput(0.15), '0,15');
+  assert.equal(formatRateInput(3650), '3650');
 });

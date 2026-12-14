@@ -163,7 +163,7 @@
   <script type="module">
     import * as api from './orders-api.mjs';
     import {
-      esc, STATUS_CHIPS, formatVnd, parseMoneyInput, parseRateInput, orderCardHtml, reportCardHtml, shortfallMessage,
+      esc, STATUS_CHIPS, formatVnd, parseMoneyInput, parseRateInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage,
     } from './view.mjs';
     import { BANK_BINS } from '../shared/money.mjs';
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
@@ -547,7 +547,7 @@
         $('fx-auto').textContent = fx.rates[code] ? `Tỷ giá tự động: ${fmtRate(fx.rates[code])}đ${fx.overrides[code] ? ` · đang dùng tỷ giá riêng ${fmtRate(fx.overrides[code])}đ` : ''}`
           : (code === 'VND' ? 'VND luôn bằng 1.' : 'Chưa có tỷ giá tự động cho loại tiền này.');
         void eff;
-        $('fx-val').value = fx.overrides[code] ? String(fx.overrides[code]) : '';
+        $('fx-val').value = fx.overrides[code] ? formatRateInput(fx.overrides[code]) : '';
         $('fx-error').textContent = '';
         $('fx-save').disabled = code === 'VND';
         drawFxList();

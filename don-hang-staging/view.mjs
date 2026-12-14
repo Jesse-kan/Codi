@@ -95,3 +95,8 @@ export function shortfallMessage({ kind, shortBy, orderCode, customerName }) {
   return `${hello}shop đã nhận được tiền cho đơn ${orderCode} nhưng ${what} còn thiếu ${formatVnd(shortBy)}. `
     + `Bạn chuyển thêm ${formatVnd(shortBy)} giúp shop nhé, cảm ơn bạn!`;
 }
+
+/** Inverse of parseRateInput: vi-VN decimal comma, no grouping ("0,15", "3650,5", "3650"). */
+export function formatRateInput(v) {
+  return Number(v).toLocaleString('vi-VN', { useGrouping: false, maximumFractionDigits: 6 });
+}

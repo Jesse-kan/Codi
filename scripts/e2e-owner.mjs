@@ -37,7 +37,7 @@ export class SettlementError extends OrdersApiError { constructor(d) { super('SE
 export const session = async () => (S().loggedIn === false ? null : { access_token: 't' });
 export const signIn = async (email) => { log('signIn', email); };
 export const signOut = async () => { log('signOut'); };
-export const onSignedOut = async () => () => {};
+export const onSignedOut = async (cb) => { window.__fireSignedOut = cb; return () => {}; };
 export const listWorkspaces = async () => S().workspaces;
 export const setActiveWorkspace = (id) => { log('setActiveWorkspace', id); S().active = id; };
 export const activeWorkspace = async () => { const l = S().workspaces; if (l.length === 1) return l[0]; return l.find((w) => w.id === S().active) ?? null; };
@@ -76,7 +76,7 @@ const data = () => ({
   },
   reports: [{ id: 'r1', kind: 'deposit', amount: 1250000, status: 'open', order: { id: 'o2', order_code: 'CD-002', customer_name: 'Hương Trà', version: 4 } }],
   settings: { shop_name: 'Shop Mai', shop_phone: '0909000111', bank_id: 'VCB', bank_number: '0123456789', bank_owner: 'NGUYEN THI MAI', deposit_policy: 'Cọc tối thiểu 50%, không hoàn cọc khi hủy.', default_deposit_pct: 50, telegram_chat_id: '' },
-  fx: { rates: { CNY: 3600, USD: 25400, JPY: 170 }, overrides: { CNY: 3650 } },
+  fx: { rates: { CNY: 3600, USD: 25400, JPY: 170 }, overrides: { CNY: 3650, JPY: 165.5 } },
 });
 
 let failures = 0;
@@ -199,9 +199,18 @@ try {
     await page.click('#tg-test');
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'telegramTest'));
     check('Gửi tin thử saves chat then calls telegramTest', (await calls(page)).map((c) => c[0]).join().includes('setFxOverride,setFxOverride,saveSettings,telegramTest'));
+    await page.fill('#fx-q', 'JPY');
+    await page.click('.fxitem[data-code="JPY"]');
+    check('fractional override prefilled vi-VN', (await page.inputValue('#fx-val')) === '165,5', await page.inputValue('#fx-val'));
+    await page.click('#fx-save');
+    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'setFxOverride').length === 3);
+    check('unchanged fractional override re-saves 165.5 without error', (await calls(page)).filter((c) => c[0] === 'setFxOverride')[2][1].vndPerUnit === 165.5 && (await page.textContent('#fx-error')) === '');
     const tgSave = (await calls(page)).filter((c) => c[0] === 'saveSettings').pop()[1];
     check('Gửi tin thử saves only telegram_chat_id', JSON.stringify(Object.keys(tgSave.settings)) === '["telegram_chat_id"]');
     check('no page errors', pageErrors.length === 0, pageErrors.join('; '));
+    await page.evaluate(() => { localStorage.setItem('codi_active_workspace', 'w1'); window.__fireSignedOut(); });
+    await page.waitForSelector('dialog#dlg-login[open]');
+    check('SIGNED_OUT clears the shop key and shows login', (await page.evaluate(() => localStorage.getItem('codi_active_workspace'))) === null);
     await ctx.close();
   }
   // ---- two shops -> picker

@@ -77,6 +77,15 @@ The container's network currently blocks `*.supabase.co` and `api.supabase.com`.
 - [ ] **Step 1:** Ask the user to allow `api.supabase.com` and `eacmockbnbtamfsxrmmc.supabase.co` for this environment. Request a Supabase personal access token through the credential form for `api.supabase.com`. Never ask for it in chat.
 - [ ] **Step 2:** Run `npx supabase@3.6.0 link --project-ref eacmockbnbtamfsxrmmc`, then `npx supabase@3.6.0 db dump --schema public,storage -f supabase/schema/existing.sql`, then `npx supabase@3.6.0 functions download studio-api`. Expected: the files exist, and `grep -n "create table" supabase/schema/existing.sql` lists the workspace and member tables.
 - [ ] **Step 3:** Record in this plan, under this step, the member table name and its columns (workspace id, user id, role). Also note whether a `viewer` role exists.
+
+  **Findings (staging `eacmockbnbtamfsxrmmc`, 2026-12-14):**
+  - Workspace table `public.studio_workspaces` (`id uuid pk default gen_random_uuid()`, `name text`, `state jsonb`, `revision int`).
+  - Member table `public.studio_members` (`workspace_id uuid`, `user_id uuid` -> `auth.users(id)`, `role text`), pk `(workspace_id, user_id)`. RLS on; `authenticated` has SELECT only via policy `studio_member_self_read` (`user_id = auth.uid()`); writes only via `service_role`.
+  - Roles: `owner`, `editor`, `viewer` (CHECK constraint, so `viewer` exists). Currently 1 row, role `owner`. `is_shop_owner(ws)` should be: exists member with `workspace_id = ws`, `user_id = auth.uid()`, `role = 'owner'`.
+  - Other tables: `studio_posts`, `studio_inbox` (both keyed `(workspace_id, id text)`); functions `studio_claim`, `studio_save_workspace` (service_role only). Storage bucket `studio-images` (private, 5 MB, jpeg/png/webp), policies `studio_image_read` / `studio_image_write` check `studio_members`.
+  - Extensions installed: pgcrypto, uuid-ossp, supabase_vault, pg_stat_statements. `pg_cron` and `pg_net` are available but NOT installed (Task 6 migration must `create extension`).
+  - Invite path: `studio-api` (single `POST` endpoint dispatching on `body.action`: tick, javis_ingest, read, save, generate_plan, rewrite_caption, approve_post, reschedule_post, mark_published) has NO invite/member-management action and no `auth.admin` call. Members are added outside the function (Supabase dashboard / service_role insert into `studio_members`). It only reads role via `studio_members` and rejects `viewer` writes.
+  - CLI 3.6.0 `init` produced `supabase/config.jsonc` (no `config.toml`). `db dump` was not used (needs Docker/DB password); `existing.sql` was reconstructed from the catalog via the Management API read-only queries.
 - [ ] **Step 4:** Commit with the message "Add current staging schema and studio-api source for reference".
 
 ### Task 1: Local test harness

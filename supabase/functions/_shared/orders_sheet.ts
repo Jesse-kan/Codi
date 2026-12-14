@@ -61,7 +61,7 @@ export function mapOrderRow(
   const detail = sorted.map((it) => `${it.name ?? ""}${it.variant ? ` (${it.variant})` : ""} x${it.qty ?? 1}`).join(" | ");
   const codes = [...tracking]
     .filter((t) => t.code)
-    .sort((a, b) => LEG_ORDER.indexOf(a.leg) - LEG_ORDER.indexOf(b.leg))
+    .sort((a, b) => LEG_ORDER.indexOf(a.leg) - LEG_ORDER.indexOf(b.leg) || String(a.code).localeCompare(String(b.code)))
     .map((t) => t.code as string)
     .join(" | ");
   const step = num(o.tracking_step);

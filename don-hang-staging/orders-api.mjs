@@ -249,7 +249,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     return {
       ...rest,
       items: [...(order_items ?? [])].sort((x, y) => (x.position ?? 0) - (y.position ?? 0)),
-      tracking: [...(order_tracking ?? [])].sort((x, y) => (legOrder[x.leg] ?? 3) - (legOrder[y.leg] ?? 3)),
+      tracking: [...(order_tracking ?? [])].sort((x, y) => (legOrder[x.leg] ?? 3) - (legOrder[y.leg] ?? 3) || String(x.code ?? '').localeCompare(String(y.code ?? ''))),
       payments: [...(order_payments ?? [])].sort((x, y) => String(x.confirmed_at).localeCompare(String(y.confirmed_at))),
       open_reports: [...(payment_reports ?? [])].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))),
       // only the uuid is on the orders table; take the label from the activity row by that actor if present

@@ -31,7 +31,7 @@ const deps: Deps = {
     async loadChildren(orderId) {
       const [items, tracking, payments, reports] = await Promise.all([
         db.from("order_items").select("name,variant,qty,subtotal_vnd,image_path,position").eq("order_id", orderId).order("position"),
-        db.from("order_tracking").select("leg,code,carrier").eq("order_id", orderId),
+        db.from("order_tracking").select("leg,code,carrier").eq("order_id", orderId).order("leg").order("code").order("id"),
         db.from("order_payments").select("kind,amount").eq("order_id", orderId),
         db.from("payment_reports").select("kind").eq("order_id", orderId).eq("status", "open"),
       ]);

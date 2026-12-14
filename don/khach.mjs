@@ -172,7 +172,7 @@ export function render(view, root, opts = {}) {
     if (kind && due > 0) {
       const pay = mk(doc, 'section', { class: 'card pay' });
       if (kind === 'deposit' && paidDep === 0) {
-        pay.appendChild(mk(doc, 'h2', { id: 'h-dep' }, 'Chị muốn cọc bao nhiêu?'));
+        pay.appendChild(mk(doc, 'h2', { id: 'h-dep' }, 'Bạn muốn cọc bao nhiêu?'));
         const grp = mk(doc, 'div', { class: 'pct-group', role: 'group', 'aria-labelledby': 'h-dep' });
         for (const pct of PCT_CHOICES) {
           const b = mk(doc, 'button', { type: 'button', class: 'pct', 'data-pct': pct, 'aria-pressed': Number(view.depositPct) === pct ? 'true' : 'false' },

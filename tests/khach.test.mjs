@@ -57,7 +57,7 @@ test('waiting deposit: chooser with ceil amounts, selected pct, QR, note, report
   assert.match(t, /Codi Shop/);
   assert.match(t, /CD-001/);
   assert.match(t, /Hương Trà/);
-  assert.match(t, /Chị muốn cọc bao nhiêu\?/);
+  assert.match(t, /Bạn muốn cọc bao nhiêu\?/);
   const pctBtns = [...root.querySelectorAll('[data-pct]')];
   assert.deepEqual(pctBtns.map((b) => b.getAttribute('data-pct')), ['50', '70', '100']);
   assert.equal(pctBtns[0].getAttribute('aria-pressed'), 'true');

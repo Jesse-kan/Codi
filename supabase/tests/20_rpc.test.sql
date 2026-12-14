@@ -238,11 +238,10 @@ begin
          = 'RATE_LOCKED', 'rate change locked';
   -- other edits are fine; same currency/rate (even as 25000.0) is not a change
   r := public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object(
-        'id', o, 'currency', 'USD', 'exchange_rate', 25000.0, 'notes', 'ghi chu',
-        'items', jsonb_build_array(jsonb_build_object('name', 'Chi con mot', 'qty', 1, 'subtotal_vnd', 1230000))), 5);
+        'id', o, 'currency', 'USD', 'exchange_rate', 25000.0, 'notes', 'ghi chu'), 5);
   assert (r->>'version')::int = 6 and r->>'notes' = 'ghi chu' and r->>'order_code' = 'CD100'
      and (r->>'sale_price')::bigint = 1230000, 'edit keeps untouched fields';
-  assert jsonb_array_length(r->'items') = 1 and (select count(*) from public.order_items where order_id = o) = 1, 'items replaced wholesale';
+  assert jsonb_array_length(r->'items') = 2 and (select count(*) from public.order_items where order_id = o) = 2, 'items untouched when key absent';
   assert jsonb_array_length(r->'tracking') = 1, 'tracking untouched when key absent';
   assert r->'last_activity'->>'action' = 'edited' and pg_temp.nact(o) = 6, 'edited activity';
   r := public.save_order('11111111-0000-0000-0000-000000000001', jsonb_build_object('id', o, 'tracking', '[]'::jsonb), 6);
@@ -620,5 +619,89 @@ begin
   assert p.prosecdef and p.proconfig @> array['search_path=""'], 'security definer with empty search_path';
   assert not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute'), 'authenticated only';
 end $$;
+
+-- 9. fix wave (migration 400): items frozen after payment, cancel dismisses reports, customer choose clears updated_by
+set local role authenticated;
+set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
+do $$
+declare r jsonb; a uuid; b uuid; c uuid; W text := '11111111-0000-0000-0000-000000000001';
+begin
+  r := public.save_order(W::uuid, '{"order_code":"FRZ1","sale_price":1000000,"profit":100,"items":[{"name":"x","qty":1,"unit_price":1,"subtotal_vnd":1000000}]}', null);
+  a := (r->>'id')::uuid;
+  -- before any payment items may be replaced
+  r := public.save_order(W::uuid, jsonb_build_object('id', a, 'items', '[{"name":"y","qty":1,"unit_price":1,"subtotal_vnd":1000000}]'::jsonb), 1);
+  r := public.confirm_deposit(a, 500000, 2);
+  assert pg_temp.errm(format($q$select public.save_order(%L, jsonb_build_object('id', %L, 'items', '[]'::jsonb), 3)$q$, W, a)) = 'ORDER_LOCKED', 'items frozen after deposit';
+  assert pg_temp.errm(format($q$select public.save_order(%L, jsonb_build_object('id', %L, 'profit', 5), 3)$q$, W, a)) = 'ORDER_LOCKED', 'profit frozen after deposit';
+  assert pg_temp.ver(a) = 3, 'refused saves change nothing';
+  r := public.save_order(W::uuid, jsonb_build_object('id', a, 'customer_name', 'Nam', 'tracking', '[{"leg":"cn","code":"T1"}]'::jsonb), 3);
+  assert (r->>'version')::int = 4 and r->>'customer_name' = 'Nam', 'name/tracking edit allowed after deposit';
+  r := public.save_order(W::uuid, jsonb_build_object('id', a, 'sale_price', 1000000, 'profit', 100, 'deposit_pct', (select deposit_pct from public.orders where id = a)), 4);
+  assert (r->>'version')::int = 5, 'identical money values allowed after deposit';
+
+  -- cancel leaves no open reports
+  r := public.save_order(W::uuid, '{"order_code":"FRZ2","sale_price":1000}', null);
+  b := (r->>'id')::uuid;
+  perform set_config('t.frz2', b::text, true);
+end $$;
+reset role;
+insert into public.payment_reports(order_id, kind, amount, status)
+  select current_setting('t.frz2')::uuid, 'deposit', 500, 'open';
+set local role authenticated;
+set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
+do $$
+declare b uuid := current_setting('t.frz2')::uuid; r jsonb;
+begin
+  r := public.cancel_order(b, 1);
+  assert r->>'status' = 'cancelled' and jsonb_array_length(r->'open_reports') = 0, 'cancel leaves no open reports';
+  assert (select count(*) from public.payment_reports where order_id = b and status = 'open') = 0
+     and (select count(*) from public.payment_reports where order_id = b and status = 'dismissed') = 1, 'report dismissed';
+  assert (select count(*) from public.order_activity where order_id = b and action = 'report_dismissed') = 1, 'dismiss activity logged';
+  assert (r->>'version')::int = 2, 'one version bump';
+end $$;
+reset role;
+
+-- customer choose_deposit leaves updated_by null
+set local role authenticated;
+set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
+do $$
+declare r jsonb; c uuid;
+begin
+  r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"FRZ3","sale_price":1000}', null);
+  c := (r->>'id')::uuid;
+  assert (select updated_by from public.orders where id = c) = 'aaaaaaaa-0000-0000-0000-00000000000a', 'owner is updated_by after save';
+  perform set_config('t.frz3', c::text, true);
+end $$;
+reset role;
+set local role service_role;
+do $$
+declare c uuid := current_setting('t.frz3')::uuid; r jsonb;
+begin
+  r := public.customer_choose_deposit(c, 95);
+  assert r->>'changed' = 'true' and (select updated_by from public.orders where id = c) is null, 'customer choose clears updated_by';
+end $$;
+reset role;
+do $$
+declare f text;
+begin
+  foreach f in array array['customer_choose_deposit(uuid,integer)'] loop
+    assert has_function_privilege('service_role', 'public.' || f, 'execute') and not has_function_privilege('authenticated', 'public.' || f, 'execute')
+       and not has_function_privilege('anon', 'public.' || f, 'execute'), f || ' grants unchanged';
+  end loop;
+  assert has_function_privilege('authenticated', 'public.cancel_order(uuid,integer)', 'execute')
+     and not has_function_privilege('anon', 'public.cancel_order(uuid,integer)', 'execute')
+     and not has_function_privilege('authenticated', 'public._replace_children(uuid,jsonb)', 'execute'), 'cancel/replace_children grants unchanged';
+end $$;
+
+set local role authenticated;
+set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
+do $$
+declare W text := '11111111-0000-0000-0000-000000000001'; r jsonb;
+begin
+  assert pg_temp.errm(format($q$select public.save_order(%L, '{"order_code":"IMG1","items":[{"name":"x","image_path":"22222222-0000-0000-0000-000000000002/a.jpg"}]}', null)$q$, W)) = 'INVALID_IMAGE_PATH', 'foreign image path refused';
+  r := public.save_order(W::uuid, '{"order_code":"IMG2","items":[{"name":"x","image_path":"11111111-0000-0000-0000-000000000001/a.jpg"},{"name":"y"}]}', null);
+  assert jsonb_array_length(r->'items') = 2, 'own/null image paths accepted';
+end $$;
+reset role;
 
 rollback;

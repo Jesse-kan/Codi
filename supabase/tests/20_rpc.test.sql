@@ -704,4 +704,37 @@ begin
 end $$;
 reset role;
 
+-- strict image paths (migration 410): traversal / malformed rejected, valid nested path accepted
+set local role authenticated;
+set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
+do $$
+declare W text := '11111111-0000-0000-0000-000000000001'; W2 text := '22222222-0000-0000-0000-000000000002'; r jsonb; bad text;
+begin
+  foreach bad in array array[W || '/../' || W2 || '/x.jpg', W || '/./x', W || '//x', W || '/', W, W || '/..', W || '/a/../b.jpg',
+                             W || E'/a\\b.jpg', '../' || W || '/x.jpg', W || '/.hidden', W || E'/x.jpg\n'] loop
+    assert pg_temp.errm(format($q$select public.save_order(%L, %L, null)$q$, W,
+      jsonb_build_object('order_code', 'TRV' || md5(bad), 'items', jsonb_build_array(jsonb_build_object('name', 'x', 'image_path', bad)))::text)) = 'INVALID_IMAGE_PATH',
+      'refused: ' || bad;
+  end loop;
+  r := public.save_order(W::uuid, jsonb_build_object('order_code', 'IMG3', 'items', jsonb_build_array(
+         jsonb_build_object('name', 'x', 'image_path', W || '/sub/dir_1/a-b.v2.jpg'))), null);
+  assert r->'items'->0->>'image_path' = W || '/sub/dir_1/a-b.v2.jpg', 'valid nested path accepted';
+  -- import skips (does not crash) an order with a traversal path; the good one still imports
+  r := public.import_legacy_orders(W::uuid, jsonb_build_array(
+    jsonb_build_object('legacy_id', 'TRV-1', 'order_code', 'IMPTRV1', 'items', jsonb_build_array(jsonb_build_object('name', 'x', 'image_path', W || '/../' || W2 || '/x.jpg'))),
+    jsonb_build_object('legacy_id', 'TRV-2', 'order_code', 'IMPTRV2', 'items', jsonb_build_array(jsonb_build_object('name', 'x', 'image_path', W || '/ok.jpg')))));
+  assert (r->>'inserted')::int = 1 and jsonb_array_length(r->'skipped_reasons') = 1, 'import skips traversal order: ' || r::text;
+  assert not exists (select 1 from public.orders where order_code = 'IMPTRV1'), 'traversal order not stored';
+  assert exists (select 1 from public.orders where order_code = 'IMPTRV2'), 'good order stored';
+end $$;
+reset role;
+do $$
+begin
+  assert not has_function_privilege('authenticated', 'public._replace_children(uuid,jsonb)', 'execute')
+     and not has_function_privilege('anon', 'public._replace_children(uuid,jsonb)', 'execute')
+     and not has_function_privilege('public', 'public._replace_children(uuid,jsonb)', 'execute'), '_replace_children grants unchanged after 410';
+  assert (select prosecdef from pg_proc where oid = 'public._replace_children(uuid,jsonb)'::regprocedure), 'still security definer';
+  assert (select proconfig from pg_proc where oid = 'public._replace_children(uuid,jsonb)'::regprocedure) ::text ilike '%search_path%', 'search_path pinned';
+end $$;
+
 rollback;

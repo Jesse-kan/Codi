@@ -144,6 +144,7 @@ test('editorErrorText: ORDER_LOCKED / INVALID_STATE / others in Vietnamese', () 
   assert.match(editorErrorText({ code: 'ORDER_LOCKED' }), /đã nhận tiền/);
   assert.match(editorErrorText({ code: 'INVALID_STATE' }), /hoàn tất hoặc đã hủy/);
   assert.match(editorErrorText({ code: 'RATE_LOCKED' }), /Tỷ giá/);
+  assert.match(editorErrorText({ code: 'INVALID_IMAGE_PATH' }), /ảnh/);
   assert.equal(editorErrorText({ code: 'X', message: 'Lỗi gì đó' }), 'Lỗi gì đó');
   assert.match(editorErrorText(null), /Có lỗi/);
 });

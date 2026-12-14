@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertNotEquals } from "jsr:@std/assert@1";
-import { handleOrderLink, toCustomerView, NOT_FOUND_MESSAGE } from "./order_view.ts";
+import { handleOrderLink, isOwnImagePath, toCustomerView, NOT_FOUND_MESSAGE } from "./order_view.ts";
 import type { Deps } from "./order_view.ts";
 
 const T1 = "A".repeat(43);
@@ -329,4 +329,21 @@ Deno.test("view drops image paths outside the order's workspace and never signs 
   const out = (r.body as { items: { imageUrl: string | null }[] }).items;
   assertEquals(out.map((i) => i.imageUrl), ["https://signed.example/w1/own.jpg?t=1", null, null]);
   assertEquals(signed, ["w1/own.jpg"]);
+});
+
+Deno.test("isOwnImagePath: strict workspace-confined storage paths", () => {
+  assert(isOwnImagePath("w1/a.jpg", "w1"));
+  assert(isOwnImagePath("w1/sub/dir_1/a-b.v2.jpg", "w1"));
+  assert(!isOwnImagePath("w1/../w2/x.jpg", "w1"));
+  assert(!isOwnImagePath("w1/./x", "w1"));
+  assert(!isOwnImagePath("w1//x", "w1"));
+  assert(!isOwnImagePath("w1/", "w1"));
+  assert(!isOwnImagePath("w1", "w1"));
+  assert(!isOwnImagePath("w1/a\\b.jpg", "w1"));
+  assert(!isOwnImagePath("w2/x.jpg", "w1"));
+  assert(!isOwnImagePath("../w1/x.jpg", "w1"));
+  assert(!isOwnImagePath("w1/.hidden", "w1"));
+  assert(!isOwnImagePath("w1/x.jpg\n", "w1"));
+  assert(!isOwnImagePath(null, "w1"));
+  assert(!isOwnImagePath("w1/a.jpg", "w.1"));
 });

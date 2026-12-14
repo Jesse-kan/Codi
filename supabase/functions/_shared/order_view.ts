@@ -113,6 +113,16 @@ export function toCustomerView(
   };
 }
 
+const SEGMENT = "[A-Za-z0-9_-][A-Za-z0-9._-]*";
+
+/** True only for `<workspaceId>/<one or more clean segments>`: no empty, `.`, `..` or backslash segments.
+ *  Mirrors the SQL rule in migration 20261214000410 (_replace_children). */
+export function isOwnImagePath(path: unknown, workspaceId: string): path is string {
+  if (typeof path !== "string" || typeof workspaceId !== "string") return false;
+  const ws = workspaceId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${ws}/(?:${SEGMENT}/)*${SEGMENT}$`).test(path);
+}
+
 const CLOSED_MESSAGE = "Đơn này đã đóng, không thể thay đổi";
 const errCode = (e: unknown) => (e instanceof Error ? e.message : "");
 const notFound = (): Result => ({ status: 404, body: { message: NOT_FOUND_MESSAGE } });
@@ -125,8 +135,7 @@ export function formatVnd(n: number): string {
 async function buildView(deps: Deps, order: Row, settings: Row | null, extraOpen: Row[] = []) {
   const ch = await deps.db.loadChildren(order.id);
   // Only this workspace's own storage paths are ever signed; foreign paths are dropped silently.
-  const own = `${order.workspace_id}/`;
-  const ok = (p: unknown): p is string => typeof p === "string" && p.startsWith(own);
+  const ok = (p: unknown): p is string => isOwnImagePath(p, String(order.workspace_id));
   const paths = ch.items.map((i) => i.image_path).filter(ok);
   const urls = paths.length ? await deps.db.signImageUrls(paths) : {};
   const items = ch.items.map((i) => ({ ...i, signed_url: ok(i.image_path) ? urls[i.image_path] ?? null : null }));

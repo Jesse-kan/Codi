@@ -7,7 +7,8 @@
     "test:db": "bash scripts/test-db.sh",
     "test:fn": "deno test --allow-read supabase/functions/_shared/ supabase/functions/fx-rates/",
     "e2e:owner": "node scripts/e2e-owner.mjs",
-    "e2e:customer": "node scripts/e2e-customer.mjs"
+    "e2e:customer": "node scripts/e2e-customer.mjs",
+    "e2e:oldapp-qr": "node scripts/e2e-oldapp-qr.mjs"
   },
   "devDependencies": {
     "jsqr": "^1.4.0",

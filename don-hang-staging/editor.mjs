@@ -169,6 +169,7 @@ const EDITOR_ERRORS = {
   ORDER_LOCKED: 'Đơn đã nhận tiền nên không sửa được giá, món hàng hay mức cọc. Chỉ sửa được thông tin khách, ghi chú và vận đơn.',
   INVALID_STATE: 'Đơn đã hoàn tất hoặc đã hủy nên không thể thay đổi nữa.',
   RATE_LOCKED: 'Tỷ giá đã khóa sau khi nhận tiền, không đổi được tiền tệ hay tỷ giá.',
+  INVALID_IMAGE_PATH: 'Đường dẫn ảnh không hợp lệ, hãy tải lại ảnh.',
   DUPLICATE_ORDER_CODE: 'Mã đơn này đã có. Hãy đổi sang mã khác.',
   VN_SHIP_REQUIRED: 'Cần nhập phí ship nội địa VN (có thể là 0).',
   NOT_FULLY_PAID: 'Đơn chưa thanh toán đủ nên chưa thể hoàn tất.',

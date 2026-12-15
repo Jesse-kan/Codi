@@ -946,6 +946,12 @@
       <button type="button" class="btn btn-xs btn-primary" id="btn-goto-settings">Cài đặt ngay</button>
     </div>
 
+    <!-- Banner nhắc sao lưu (dữ liệu chỉ nằm trong trình duyệt này) -->
+    <div id="backup-warning-banner" class="banner hidden">
+      <span>Đã hơn 7 ngày chưa sao lưu. Dữ liệu đơn hàng chỉ nằm trong trình duyệt này, xóa dữ liệu trình duyệt là mất.</span>
+      <button type="button" class="btn btn-xs btn-primary" id="btn-backup-now">Sao lưu ngay</button>
+    </div>
+
     <!-- ==================== TAB 1: TẠO PHIẾU ==================== -->
     <section id="screen-calc" class="screen active">
       <div class="calc-layout">
@@ -1831,13 +1837,32 @@
         openModal('confirm-modal');
       }
 
+      // Mã máy: 2 ký tự ngẫu nhiên, tạo một lần trên mỗi trình duyệt. Chèn vào mã đơn mới
+      // (CD-K7-021) để hai máy cùng tạo đơn không bao giờ trùng mã (Google Sheets ghi đè theo Mã đơn).
+      function getDeviceTag() {
+        const KEY = 'codi_device_tag_v1';
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        try {
+          let tag = localStorage.getItem(KEY) || '';
+          if (!/^[A-Z0-9]{2}$/.test(tag)) {
+            const r = new Uint8Array(2);
+            crypto.getRandomValues(r);
+            tag = chars[r[0] % chars.length] + chars[r[1] % chars.length];
+            localStorage.setItem(KEY, tag);
+          }
+          return tag;
+        } catch (e) {
+          return chars[Math.floor(Math.random() * chars.length)] + chars[Math.floor(Math.random() * chars.length)];
+        }
+      }
+
       function generateOrderCode() {
         let maxNum = 0;
         orders.forEach((o) => {
-          const m = String(o.orderCode || '').match(/CD-(\d+)/i);
+          const m = String(o.orderCode || '').match(/CD-(?:[A-Z0-9]{2}-)?(\d+)/i);
           if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
         });
-        return 'CD-' + String(maxNum + 1).padStart(3, '0');
+        return 'CD-' + getDeviceTag() + '-' + String(maxNum + 1).padStart(3, '0');
       }
 
       function buildTransferNote(orderCode, customerName, prefix) {
@@ -2012,6 +2037,12 @@
         if (tabName === 'history') renderHistory();
         if (tabName === 'dashboard') renderDashboard();
         if (tabName === 'settings') populateSettingsForm();
+      }
+
+      function checkBackupBanner() {
+        const last = settings.lastBackupAt ? Date.parse(settings.lastBackupAt) : 0;
+        const stale = !last || Date.now() - last > 7 * 86400000;
+        document.getElementById('backup-warning-banner').classList.toggle('hidden', !(orders.length > 0 && stale));
       }
 
       function checkBankBanner() {
@@ -2568,7 +2599,18 @@
           : { 'Content-Type': 'application/json' };
 
         const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload) });
-        if (!res.ok && res.type !== 'opaque') throw new Error('HTTP ' + res.status);
+        if (res.type === 'opaque') throw new Error('Không đọc được phản hồi nên chưa xác nhận được đã ghi');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        // Phải đọc nội dung trả lời: Apps Script vẫn trả HTTP 200 kèm { ok: false } khi ghi Sheet lỗi.
+        const text = await res.text();
+        let data = null;
+        try { data = JSON.parse(text); } catch (e) { data = null; }
+        if (data && (data.ok === false || data.status === 'error')) {
+          throw new Error(String(data.error || data.message || 'Máy chủ báo lỗi khi ghi dữ liệu'));
+        }
+        if (isGas && !(data && (data.ok === true || data.status === 'ok'))) {
+          throw new Error('Google Apps Script không trả kết quả hợp lệ. Kiểm tra lại bản triển khai (quyền Anyone) và mã script');
+        }
         return true;
       }
 
@@ -2970,6 +3012,10 @@
             return;
           }
           const orderCode = (document.getElementById('calc-order-code').value || '').trim() || generateOrderCode();
+          if (orders.some((o) => String(o.orderCode || '').trim().toLowerCase() === orderCode.toLowerCase())) {
+            showToast(`Mã đơn ${orderCode} đã có trên máy này. Hãy đổi sang mã khác.`, true);
+            return;
+          }
           const customerName = document.getElementById('calc-customer').value.trim();
           const builtItems = cartItems.map((it, idx) => {
             const t = calcItemTotals(it, s.rate);
@@ -3198,6 +3244,8 @@
           copyToClipboard(GAS_SCRIPT_CODE, 'Đã copy mã Google Apps Script!');
         });
 
+        document.getElementById('btn-backup-now').addEventListener('click', () => document.getElementById('btn-export-json').click());
+
         // Backup / Restore / Clear
         document.getElementById('btn-export-json').addEventListener('click', () => {
           const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -3210,6 +3258,9 @@
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
+          settings.lastBackupAt = new Date().toISOString();
+          saveSettings();
+          checkBackupBanner();
           showToast('Đã tải file sao lưu JSON!');
         });
 
@@ -3226,6 +3277,7 @@
               saveOrders();
               document.getElementById('header-shop-name').textContent = settings.shopName;
               checkBankBanner();
+              checkBackupBanner();
               populateSettingsForm();
               updateCalcUI();
               showToast('Khôi phục dữ liệu thành công!');
@@ -3257,6 +3309,18 @@
         document.getElementById('calc-order-code').value = generateOrderCode();
         document.getElementById('calc-policy').value = settings.depositPolicy || '';
         checkBankBanner();
+        // Lần đầu sau bản vá: các đơn từng bị đánh dấu "đã đồng bộ" dù Sheets có thể chưa ghi được.
+        // Đánh dấu lại để "Đồng bộ lại tất cả" kiểm tra thật với Sheets (ghi theo Mã đơn nên không tạo dòng trùng).
+        if (!settings.syncCheckV2) {
+          settings.syncCheckV2 = true;
+          if (orders.some((o) => o.synced)) {
+            orders.forEach((o) => { o.synced = false; });
+            saveOrders();
+            if (settings.webhookUrl) showToast("Đã đổi cách kiểm tra đồng bộ. Vào Lịch sử bấm 'Đồng bộ lại tất cả' để xác nhận lại với Google Sheets.");
+          }
+          saveSettings();
+        }
+        checkBackupBanner();
         syncCurrencyRateInput();
         renderCartItems();
         updateCalcUI();

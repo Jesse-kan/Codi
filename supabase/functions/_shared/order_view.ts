@@ -1,6 +1,6 @@
 // Customer-facing order view: strict whitelist builder + pure request handler.
 // index.ts wires real dependencies; tests use fakes.
-import { depositFor, settlementAmount, transferNote, vietQrPayload } from "./money.mjs";
+import { depositFor, MIN_DEPOSIT_PCT, settlementAmount, transferNote, vietQrPayload } from "./money.mjs";
 
 export const NOT_FOUND_MESSAGE = "Link không còn hiệu lực. Vui lòng nhắn shop để nhận link mới.";
 export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -159,7 +159,7 @@ export async function handleOrderLink(
 
   if (action === "choose_deposit") {
     const pct = req.pct;
-    if (typeof pct !== "number" || !Number.isInteger(pct) || pct < 50 || pct > 100) {
+    if (typeof pct !== "number" || !Number.isInteger(pct) || pct < MIN_DEPOSIT_PCT || pct > 100) {
       return { status: 400, body: { message: "Mức cọc không hợp lệ" } };
     }
     let updated: Row;

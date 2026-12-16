@@ -237,7 +237,7 @@ Deno.test("telegram throwing is also swallowed", async () => {
 
 Deno.test("choose_deposit validation", async () => {
   const f = fake();
-  for (const pct of [49, 101, 70.5, "70", null, undefined, NaN]) {
+  for (const pct of [9, 0, 101, 70.5, "70", null, undefined, NaN]) {
     const r = await handleOrderLink({ action: "choose_deposit", token: T1, pct: pct as number }, f.deps);
     assertEquals(r.status, 400);
     assertEquals(r.body, { message: "Mức cọc không hợp lệ" });

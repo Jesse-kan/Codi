@@ -118,8 +118,8 @@ begin
          = 'INVALID_AMOUNT', 'negative sale price';
   assert pg_temp.errm($q$select public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"N2","sale_price":5,"vn_ship":-1}', null)$q$)
          = 'INVALID_AMOUNT', 'negative vn_ship';
-  assert pg_temp.errm($q$select public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"N3","sale_price":5,"deposit_pct":49}', null)$q$)
-         = 'INVALID_DEPOSIT_PCT', 'deposit pct 49';
+  assert pg_temp.errm($q$select public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"N3","sale_price":5,"deposit_pct":9}', null)$q$)
+         = 'INVALID_DEPOSIT_PCT', 'deposit pct 9';
   assert pg_temp.errm($q$select public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"N4","sale_price":5,"deposit_pct":101}', null)$q$)
          = 'INVALID_DEPOSIT_PCT', 'deposit pct 101';
   assert pg_temp.errm($q$select public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"N5","sale_price":5,"items":[{"name":"x","qty":0}]}', null)$q$)
@@ -143,9 +143,9 @@ set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
 do $$
 declare o uuid := current_setting('t.o1')::uuid; r jsonb; e jsonb;
 begin
-  e := pg_temp.err(format('select public.confirm_deposit(%L, 600000, 1)', o));
+  e := pg_temp.err(format('select public.confirm_deposit(%L, 120000, 1)', o));
   assert e->>'m' = 'DEPOSIT_BELOW_FLOOR', 'below floor: ' || coalesce(e::text, 'no error');
-  assert (e->>'d')::jsonb->>'shortBy' = '15000', 'shortBy detail: ' || (e->>'d');
+  assert (e->>'d')::jsonb->>'shortBy' = '3000', 'shortBy detail: ' || (e->>'d');
   assert pg_temp.npay(o) = 0 and pg_temp.ver(o) = 1 and pg_temp.nact(o) = 1, 'failed deposit changes nothing';
   -- amount sanity
   assert pg_temp.errm(format('select public.confirm_deposit(%L, 0, 1)', o)) in ('INVALID_AMOUNT', 'DEPOSIT_BELOW_FLOOR'), 'zero amount';
@@ -184,22 +184,30 @@ begin
 end $$;
 set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-00000000000a';
 
--- 3. floor boundary: odd total 1230001 -> 615001, integer math (no float)
+-- 3. floor boundary: total 1230001 -> ceil(10%) = 123001, exact integer math (no float)
 do $$
 declare r jsonb; o uuid; e jsonb;
 begin
   r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"ODD","sale_price":1230001}', null);
   o := (r->>'id')::uuid;
-  e := pg_temp.err(format('select public.confirm_deposit(%L, 615000, 1)', o));
-  assert e->>'m' = 'DEPOSIT_BELOW_FLOOR' and (e->>'d')::jsonb->>'shortBy' = '1', 'one dong short: ' || coalesce(e::text, 'no error');
+  e := pg_temp.err(format('select public.confirm_deposit(%L, 123000, 1)', o));
+  assert e->>'m' = 'DEPOSIT_BELOW_FLOOR' and (e->>'d')::jsonb->>'shortBy' = '1' and (e->>'d')::jsonb->>'floor' = '123001', 'one dong short: ' || coalesce(e::text, 'no error');
+  e := pg_temp.err(format('select public.confirm_deposit(%L, 1, 1)', o));
+  assert e->>'m' = 'DEPOSIT_BELOW_FLOOR' and (e->>'d')::jsonb->>'shortBy' = '123000', 'tiny deposit refused: ' || coalesce(e::text, 'no error');
+  -- a 30% deposit (well under the old 50%) is now accepted on its own order
+  r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"FLR","sale_price":1230001,"deposit_pct":10}', null);
+  assert (r->>'deposit_pct')::int = 10, '10 percent accepted by save_order';
+  r := public.confirm_deposit((r->>'id')::uuid, 123001, 1);
+  assert r->>'status' = 'deposited', 'exact 10 percent floor accepted';
+  -- the ODD order continues below with a 50% deposit, as before
   r := public.confirm_deposit(o, 615001, 1);
   assert r->>'status' = 'deposited', 'exact floor of odd total accepted';
   perform set_config('t.odd', o::text, true);
   -- very large odd total (beyond 2^53) must still be exact
   r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"BIG","sale_price":9007199254740993}', null);
-  e := pg_temp.err(format('select public.confirm_deposit(%L, 4503599627370496, 1)', (r->>'id')::uuid));
+  e := pg_temp.err(format('select public.confirm_deposit(%L, 900719925474099, 1)', (r->>'id')::uuid));
   assert e->>'m' = 'DEPOSIT_BELOW_FLOOR' and (e->>'d')::jsonb->>'shortBy' = '1', 'big odd boundary';
-  r := public.confirm_deposit((r->>'id')::uuid, 4503599627370497, 1);
+  r := public.confirm_deposit((r->>'id')::uuid, 900719925474100, 1);
   assert (r->>'version')::int = 2, 'big odd floor accepted';
   -- 1 dong order: floor is 1
   r := public.save_order('11111111-0000-0000-0000-000000000001', '{"order_code":"ONE","sale_price":1}', null);
@@ -337,8 +345,8 @@ begin
   assert r->>'shop_name' = 'Shop Mot' and (r->>'default_deposit_pct')::int = 70, 'settings saved';
   r := public.save_settings('11111111-0000-0000-0000-000000000001', '{"bank_owner":"NGUYEN VAN A"}');
   assert r->>'shop_name' = 'Shop Mot' and r->>'bank_owner' = 'NGUYEN VAN A', 'absent keys keep value';
-  assert pg_temp.errm($q$select public.save_settings('11111111-0000-0000-0000-000000000001', '{"default_deposit_pct":49}')$q$)
-         in ('INVALID_DEPOSIT_PCT', 'new row for relation "shop_settings" violates check constraint "shop_settings_default_deposit_pct_check"'), 'pct 49 rejected';
+  assert pg_temp.errm($q$select public.save_settings('11111111-0000-0000-0000-000000000001', '{"default_deposit_pct":9}')$q$)
+         in ('INVALID_DEPOSIT_PCT', 'new row for relation "shop_settings" violates check constraint "shop_settings_default_deposit_pct_check"'), 'pct 9 rejected';
   assert pg_temp.errm($q$select public.save_settings('11111111-0000-0000-0000-000000000001', '{"default_deposit_pct":101}')$q$) <> '', 'pct 101 rejected';
   assert (select default_deposit_pct from public.shop_settings where workspace_id = '11111111-0000-0000-0000-000000000001') = 70, 'unchanged after reject';
   -- a new order without deposit_pct now uses the shop default

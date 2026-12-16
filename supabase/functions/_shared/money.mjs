@@ -25,12 +25,16 @@ export function itemSubtotalVnd(it, rate) {
   return { baseVnd: Math.round(baseVnd), profitVnd: Math.round(profitVnd), subtotalVnd };
 }
 
+/** Lowest deposit a shop can ask for, in percent of the order total. Also enforced in SQL (_min_deposit_pct). */
+export const MIN_DEPOSIT_PCT = 10;
+
+/** Smallest accepted deposit in dong: MIN_DEPOSIT_PCT of the total, rounded up (integer math, mirrors SQL). */
 export function minDeposit(total) {
-  return Math.ceil(total / 2);
+  return Math.floor((total * MIN_DEPOSIT_PCT + 99) / 100);
 }
 
 export function depositFor(total, pct) {
-  if (!Number.isInteger(pct) || pct < 50 || pct > 100) throw new RangeError('DEPOSIT_PCT');
+  if (!Number.isInteger(pct) || pct < MIN_DEPOSIT_PCT || pct > 100) throw new RangeError('DEPOSIT_PCT');
   return pct === 100 ? total : Math.max(minDeposit(total), Math.round(total * pct / 100));
 }
 

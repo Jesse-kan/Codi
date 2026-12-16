@@ -28,7 +28,7 @@ export class ConflictError extends OrdersApiError {
     this.at = detail?.at ?? null;
   }
 }
-/** DEPOSIT_BELOW_FLOOR: amount is `shortBy` below the 50% floor (`floor` = minimum deposit). */
+/** DEPOSIT_BELOW_FLOOR: amount is `shortBy` below the minimum deposit (`floor` = minimum deposit). */
 export class FloorError extends OrdersApiError {
   constructor(detail) {
     super('DEPOSIT_BELOW_FLOOR', 'Số tiền cọc thấp hơn mức tối thiểu.', detail);
@@ -64,7 +64,7 @@ const MESSAGES = {
   INVALID_STEP: 'Bước theo dõi không hợp lệ.',
   INVALID_LEAD_DAYS: 'Số ngày dự kiến phải từ 1 đến 120.',
   INVALID_ORDERED_AT: 'Ngày đặt hàng không hợp lệ hoặc ở tương lai.',
-  INVALID_DEPOSIT_PCT: 'Tỷ lệ cọc phải từ 50% đến 100%.',
+  INVALID_DEPOSIT_PCT: 'Tỷ lệ cọc phải từ 10% đến 100%.',
   INVALID_IMAGE_PATH: 'Đường dẫn ảnh không hợp lệ.',
   INVALID_PAYLOAD: 'Dữ liệu gửi lên không hợp lệ.',
   REPORT_NOT_OPEN: 'Báo chuyển khoản này đã được xử lý.',

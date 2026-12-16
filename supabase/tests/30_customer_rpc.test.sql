@@ -46,7 +46,7 @@ declare r jsonb; o1 uuid := '31000000-0000-0000-0000-000000000001'; o2 uuid := '
         o3 uuid := '31000000-0000-0000-0000-000000000003';
 begin
   -- validation
-  assert pg_temp.errm(format('select public.customer_choose_deposit(%L, 49)', o1)) = 'INVALID_PCT', '49';
+  assert pg_temp.errm(format('select public.customer_choose_deposit(%L, 9)', o1)) = 'INVALID_PCT', '9';
   assert pg_temp.errm(format('select public.customer_choose_deposit(%L, 101)', o1)) = 'INVALID_PCT', '101';
   assert pg_temp.errm(format('select public.customer_choose_deposit(%L, 60)', gen_random_uuid())) = 'NOT_FOUND', 'missing';
   -- change

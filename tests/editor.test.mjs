@@ -29,10 +29,11 @@ test('computeTotals tolerates blank strings and invalid rate (0)', () => {
 });
 
 test('depositSummary: ceil floor on odd totals, amount never below floor, 100% = total', () => {
-  assert.deepEqual(depositSummary(1230001, 50), { min: 615001, amount: 615001, remaining: 615000 });
+  assert.deepEqual(depositSummary(1230001, 50), { min: 123001, amount: 615001, remaining: 615000 });
+  assert.deepEqual(depositSummary(1230001, 10), { min: 123001, amount: 123001, remaining: 1107000 });
   assert.equal(depositSummary(1000000, 70).amount, 700000);
   assert.equal(depositSummary(1000001, 100).remaining, 0);
-  assert.equal(depositSummary(100, 49).amount, 50); // out-of-range clamps up to 50
+  assert.equal(depositSummary(1000, 5).amount, 100); // out-of-range clamps up to 10%
 });
 
 test('validateForm: required pieces and Vietnamese messages', () => {
@@ -40,7 +41,9 @@ test('validateForm: required pieces and Vietnamese messages', () => {
   assert.match(validateForm(form({ orderCode: ' ' })), /mã đơn/i);
   assert.match(validateForm(form({ rate: '' })), /tỷ giá/i);
   assert.match(validateForm(form({ rate: '1,2,3' })), /tỷ giá/i);
-  assert.match(validateForm(form({ depositPct: '49' })), /50%/);
+  assert.match(validateForm(form({ depositPct: '9' })), /10%/);
+  assert.equal(validateForm(form({ depositPct: '10' })), null);
+  assert.equal(validateForm(form({ depositPct: '35' })), null);
   assert.match(validateForm(form({ depositPct: '101' })), /100%/);
   assert.match(validateForm(form({ items: [] })), /món/i);
   assert.match(validateForm(form({ items: [item({ unitPrice: '', shipFee: '0', feeVal: '0' })] })), /lớn hơn 0/);
@@ -182,7 +185,7 @@ test('validateForm skips item/money/rate/pct checks when money is locked (legacy
 
 test('validateForm with rateLocked skips only the rate check', () => {
   assert.equal(validateForm(form({ rate: '' }), { rateLocked: true }), null);
-  assert.match(validateForm(form({ rate: '', depositPct: '10' }), { rateLocked: true }), /50%/);
+  assert.match(validateForm(form({ rate: '', depositPct: '5' }), { rateLocked: true }), /10%/);
 });
 
 test('bumpOrderCode: +1 of the conflicting CD number, null for other formats', () => {

@@ -261,7 +261,7 @@
     } from '../shared/legacy.mjs';
     import {
       LEGS, bumpOrderCode, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
-      buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText, dueHint,
+      buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText, dueHint, MIN_DEPOSIT_PCT,
     } from './editor.mjs';
 
     const { ConflictError, FloorError, SettlementError } = api;
@@ -487,7 +487,7 @@
       const d = dis(L.readOnly);
       const money = dis(L.readOnly || L.moneyLocked);
       const rateOff = dis(L.readOnly || L.rateLocked || f.currency === 'VND');
-      const pctBtns = [50, 70, 100].map((p) => `<button type="button" class="pill" data-act="pct" data-pct="${p}" aria-pressed="${String(f.depositPct) === String(p)}"${money}>${p}%</button>`).join('');
+      const pctBtns = [10, 30, 50, 70, 100].map((p) => `<button type="button" class="pill" data-act="pct" data-pct="${p}" aria-pressed="${String(f.depositPct) === String(p)}"${money}>${p}%</button>`).join('');
       screen.innerHTML = `<div class="stack" id="editor">
         <a class="btn btn-ghost back" href="#/don-hang">‹ Đơn hàng</a>
         <div class="banner hidden" id="ed-conflict" role="alert" tabindex="-1">
@@ -536,9 +536,9 @@
           </section>
 
           <section class="card" aria-label="Mức cọc và tổng kết">
-            <h2 class="sec-title">Mức cọc (tối thiểu 50%)</h2>
+            <h2 class="sec-title">Mức cọc (tối thiểu ${MIN_DEPOSIT_PCT}%)</h2>
             <div class="pills" role="group" aria-label="Chọn nhanh mức cọc">${pctBtns}</div>
-            <label class="field">Hoặc nhập % cọc tùy chỉnh (50–100)<input class="input" type="number" inputmode="numeric" min="50" max="100" step="1" data-f="depositPct" value="${FIELD_ATTR(f.depositPct)}"${money} /></label>
+            <label class="field">Hoặc nhập % cọc tùy chỉnh (${MIN_DEPOSIT_PCT}–100)<input class="input" type="number" inputmode="numeric" min="${MIN_DEPOSIT_PCT}" max="100" step="1" data-f="depositPct" value="${FIELD_ATTR(f.depositPct)}"${money} /></label>
             <p class="err" id="ed-pct-warn" role="status"></p>
             <div class="stack" aria-live="polite">
               <div class="sumrow"><span>Tổng tiền hàng</span><strong id="sum-sale">0đ</strong></div>
@@ -640,7 +640,7 @@
       $('sum-dep').textContent = formatVnd(dep.amount);
       $('sum-rem').textContent = formatVnd(dep.remaining);
       $('sum-profit').textContent = formatVnd(t.profit);
-      $('ed-pct-warn').textContent = !Number.isInteger(pct) || pct < 50 ? 'Mức cọc tối thiểu là 50%.' : (pct > 100 ? 'Mức cọc tối đa là 100%.' : '');
+      $('ed-pct-warn').textContent = !Number.isInteger(pct) || pct < MIN_DEPOSIT_PCT ? `Mức cọc tối thiểu là ${MIN_DEPOSIT_PCT}%.` : (pct > 100 ? 'Mức cọc tối đa là 100%.' : '');
       document.querySelectorAll('[data-act="pct"]').forEach((b) => b.setAttribute('aria-pressed', String(String(pct) === b.dataset.pct)));
     }
     function refreshRateHint() {
@@ -977,7 +977,7 @@
             await route();
           } else if (ex instanceof FloorError || ex instanceof SettlementError) {
             err.textContent = ex instanceof FloorError
-              ? (short != null ? `Khách chuyển thiếu ${formatVnd(short)} để đủ cọc 50%` : 'Số tiền thấp hơn mức cọc tối thiểu 50%.')
+              ? (short != null ? `Khách chuyển thiếu ${formatVnd(short)} để đủ cọc tối thiểu ${MIN_DEPOSIT_PCT}%` : `Số tiền thấp hơn mức cọc tối thiểu ${MIN_DEPOSIT_PCT}%.`)
               : (short != null ? `Khách chuyển thiếu ${formatVnd(short)} để tất toán đủ` : 'Số tiền chưa đủ để tất toán.');
             if (short != null) {
               const c = $('confirm-copy');
@@ -1029,7 +1029,7 @@
     }
 
     // ------------------------------------------------------------ Cài đặt
-    const PCTS = [50, 60, 70, 80, 90, 100];
+    const PCTS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
     async function renderSettings(tk) {
       screen.innerHTML = '<p class="empty">Đang tải...</p>';
       const [cfg, fx] = await Promise.all([api.getSettings(), api.getFxData()]);
@@ -1100,7 +1100,7 @@
           if (!/^\d{6,20}$/.test(out.bank_number)) return { error: 'Số tài khoản chỉ gồm 6–20 chữ số.' };
           if (!out.bank_id) return { error: 'Chọn ngân hàng cho số tài khoản.' };
         }
-        if (!Number.isInteger(out.default_deposit_pct) || out.default_deposit_pct < 50 || out.default_deposit_pct > 100) return { error: 'Mức cọc mặc định phải từ 50% đến 100%.' };
+        if (!Number.isInteger(out.default_deposit_pct) || out.default_deposit_pct < MIN_DEPOSIT_PCT || out.default_deposit_pct > 100) return { error: `Mức cọc mặc định phải từ ${MIN_DEPOSIT_PCT}% đến 100%.` };
         if (out.telegram_chat_id && !/^(-?\d{5,20}|@[A-Za-z0-9_]{4,})$/.test(out.telegram_chat_id)) return { error: 'Chat Telegram chưa đúng (dãy số, ví dụ -1001234567890, hoặc @tên_kênh).' };
         return { settings: out };
       }

@@ -213,8 +213,8 @@ reset role;
 do $$
 begin
   begin  -- deposit floor
-    insert into public.orders(workspace_id, order_code, customer_token, deposit_pct) values ('11111111-0000-0000-0000-000000000001','Z1','tz1',49);
-    assert false, 'deposit_pct 49 accepted';
+    insert into public.orders(workspace_id, order_code, customer_token, deposit_pct) values ('11111111-0000-0000-0000-000000000001','Z1','tz1',9);
+    assert false, 'deposit_pct 9 accepted';
   exception when check_violation then null; end;
   begin  -- duplicate order code in same workspace
     insert into public.orders(workspace_id, order_code, customer_token) values ('11111111-0000-0000-0000-000000000001','CD001','tz2');
@@ -252,8 +252,8 @@ begin
     assert false, 'bad status accepted';
   exception when check_violation then null; end;
   begin  -- shop_settings deposit range
-    update public.shop_settings set default_deposit_pct = 10;
-    assert false, 'default_deposit_pct 10 accepted';
+    update public.shop_settings set default_deposit_pct = 9;
+    assert false, 'default_deposit_pct 9 accepted';
   exception when check_violation then null; end;
   begin  -- fx override must be > 0
     insert into public.fx_overrides(workspace_id, code, vnd_per_unit) values ('11111111-0000-0000-0000-000000000001','EUR',0);

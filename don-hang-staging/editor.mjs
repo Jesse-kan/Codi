@@ -111,6 +111,7 @@ export function validateForm(f, { moneyLocked = false, rateLocked = false } = {}
     for (const [i, it] of f.items.entries()) {
       if (!(parseInt(it.qty, 10) >= 1)) return `Món #${i + 1}: số lượng phải từ 1 trở lên.`;
       if ([it.unitPrice, it.shipFee, it.feeVal].some((v) => num(v) < 0)) return `Món #${i + 1}: số tiền không được âm.`;
+      if (!(num(it.unitPrice) > 0)) return `Món #${i + 1}: nhập đơn giá lớn hơn 0.`;
     }
     if (rate > 0 && computeTotals(f.items, rate).salePrice <= 0) return 'Nhập đơn giá lớn hơn 0.';
   }

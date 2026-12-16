@@ -179,6 +179,7 @@
           <i data-lucide="sparkles" class="w-4 h-4"></i>
           AI Lên tuyến &amp; viết bài tuần này
         </button>
+        <div data-ai-slot="dark" data-write class="mt-2 text-[11px] text-indigo-100"></div>
       </div>
 
       <!-- Horizontal Filter Chips for Tuyến đồ -->
@@ -201,6 +202,7 @@
           Viết thêm
         </button>
       </div>
+      <div data-ai-slot data-write class="text-[11px] text-slate-600"></div>
 
       <label for="javis-draft-file" class="flex w-fit cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 focus-within:ring-2 focus-within:ring-indigo-500">
         <i data-lucide="upload" class="w-4 h-4"></i>
@@ -260,6 +262,20 @@
           <input id="studio-new-password" type="password" minlength="8" required autocomplete="new-password" placeholder="Đặt hoặc đổi mật khẩu (từ 8 ký tự)" class="min-w-0 flex-1 rounded-lg border px-3 py-2 text-xs" />
           <button class="shrink-0 rounded-lg border px-3 py-2 text-xs font-bold">Lưu</button>
         </form>
+      </div>
+
+      <div id="studio-ai-settings" class="hidden space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+        <h3 class="text-sm font-bold text-slate-900">AI soạn bài</h3>
+        <p class="text-[11px] text-slate-500">Nhà cung cấp AI mặc định của cả shop. Quản trị có thể chọn khác cho từng lần soạn.</p>
+        <div class="grid grid-cols-1 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-bold sm:grid-cols-2" role="group" aria-label="Nhà cung cấp AI mặc định">
+          <button type="button" id="ai-default-gemini" onclick="setShopAiProvider('gemini')" aria-pressed="false" class="rounded-lg px-3 py-2 text-left">Gemini (miễn phí)</button>
+          <button type="button" id="ai-default-claude" onclick="setShopAiProvider('claude')" aria-pressed="false" class="rounded-lg px-3 py-2 text-left">Claude (tính tiền theo lượt)</button>
+        </div>
+        <p id="ai-ready-gemini" class="text-xs text-slate-700"></p>
+        <p id="ai-ready-claude" class="text-xs text-slate-700"></p>
+        <p class="text-[11px] text-slate-500">Gemini miễn phí: Google có thể dùng nội dung gửi lên để cải thiện sản phẩm. Không đưa thông tin khách hàng vào.</p>
+        <p class="text-[11px] text-slate-500">Claude tính tiền theo mỗi lần dùng, cần nạp tiền cho khóa.</p>
+        <p id="studio-ai-status" role="status" class="text-xs text-rose-600"></p>
       </div>
 
       <div id="studio-members" class="hidden space-y-3 rounded-xl border border-slate-200 bg-white p-3">
@@ -478,6 +494,7 @@
           <label class="block text-xs font-bold text-slate-700" for="prod-image-url">Hoặc dán link ảnh (https, kết thúc .jpg .png .webp)</label>
           <input type="url" id="prod-image-url" oninput="resetAiVision()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="https://.../anh-san-pham.jpg" />
           <button type="button" data-write id="btn-ai-vision" onclick="runAiVision()" class="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-bold text-white transition active:scale-[0.99]">AI xem ảnh</button>
+          <div data-ai-slot data-write class="text-[11px] text-slate-600"></div>
           <p id="ai-vision-status" role="status" class="text-[11px] text-slate-600"></p>
           <div id="ai-vision-quote" class="hidden rounded-lg border border-emerald-200 bg-white p-2 text-xs text-slate-700"></div>
         </div>
@@ -566,6 +583,7 @@
           </div>
         </div>
       </div>
+      <div data-ai-slot data-write class="text-[11px] text-slate-600"></div>
       <button type="button" data-write id="btn-compose-product" class="w-full rounded-xl bg-indigo-600 py-3 text-xs font-bold text-white transition active:scale-[0.99]">Soạn bài từ món này</button>
       <div class="flex gap-2 pt-1">
         <button type="button" data-write id="btn-delete-product" class="flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
@@ -732,7 +750,8 @@ window.CODI_CLOUD = {
     INVALID_ROLE: "Quyền không hợp lệ.",
     INVALID_DECISION: "Thao tác không hợp lệ.",
     LAST_OWNER: "Shop phải còn ít nhất một Quản trị. Hãy cấp quyền Quản trị cho người khác trước.",
-    TOO_MANY_PENDING: "Đang có quá nhiều yêu cầu chờ duyệt. Thử lại sau."
+    TOO_MANY_PENDING: "Đang có quá nhiều yêu cầu chờ duyệt. Thử lại sau.",
+    INVALID_PROVIDER: "Nhà cung cấp AI không hợp lệ. Chọn Gemini hoặc Claude."
   };
 
   async function rpc(name, args) {
@@ -741,7 +760,9 @@ window.CODI_CLOUD = {
     const code = String(error.message || "").trim();
     const missing = error.code === "PGRST202" || /could not find the function/i.test(code);
     const failure = new Error(missing
-      ? "Máy chủ chưa cài phần quản lý thành viên. Báo chủ shop chạy migration mới."
+      ? (name === "set_studio_ai_provider"
+        ? "Máy chủ chưa cài phần chọn nhà cung cấp AI. Báo chủ shop chạy migration mới."
+        : "Máy chủ chưa cài phần quản lý thành viên. Báo chủ shop chạy migration mới.")
       : accessErrors[code] || "Chưa xử lý được yêu cầu thành viên. Thử lại sau.");
     failure.code = missing ? "MISSING" : code;
     throw failure;
@@ -805,7 +826,8 @@ window.CODI_CLOUD = {
     decideAccess: (uid, decision, role) => rpc("decide_studio_access", { ws: workspaceId(), uid, decision, role: role || null }),
     listMembers: () => rpc("list_studio_members", { ws: workspaceId() }),
     setMemberRole: (uid, role) => rpc("set_studio_member_role", { ws: workspaceId(), uid, role }),
-    removeMember: (uid) => rpc("remove_studio_member", { ws: workspaceId(), uid })
+    removeMember: (uid) => rpc("remove_studio_member", { ws: workspaceId(), uid }),
+    setAiProvider: (provider) => rpc("set_studio_ai_provider", { ws: workspaceId(), provider })
   };
 })();
 </script>
@@ -977,6 +999,9 @@ window.CODI_CLOUD = {
       let state = loadState();
       let cloudRevision = null;
       let cloudRole = null;
+      let aiShopProvider = 'gemini';
+      let aiReady = { gemini: false, claude: false };
+      let aiChoice = null; // owner's pick for ONE call; null = the shop default
       let cloudHasData = false;
       let unsaved = false;
       let writeQueue = Promise.resolve();
@@ -1030,6 +1055,8 @@ window.CODI_CLOUD = {
           if (unsaved) return;
           cloudRevision = shared.revision;
           cloudRole = shared.role;
+          aiShopProvider = shared.ai_provider === 'claude' ? 'claude' : 'gemini';
+          aiReady = { gemini: Boolean(shared.ai_ready?.gemini), claude: Boolean(shared.ai_ready?.claude) };
           cloudHasData = Boolean(shared.state);
           const posts = shared.posts.map((post) => {
             const scheduledTime = vietnamTimeText(Date.parse(post.scheduled_at));
@@ -1108,7 +1135,74 @@ window.CODI_CLOUD = {
       // Write buttons ([data-write]) are hidden for a viewer by the body.role-viewer CSS rule. The server refuses the write anyway (403).
       function applyRoleUi() {
         document.body.classList.toggle('role-viewer', Boolean(cloud) && cloudRole === 'viewer');
+        renderAiSettings();
+        renderAiPickers();
       }
+
+      // ==================== NHÀ CUNG CẤP AI ====================
+      // The shop default lives in the database (owner sets it in Cài đặt). An owner may pick the other provider for one call;
+      // an editor always uses the default and only sees which one it is. Nothing here switches provider by itself after an error.
+      const AI_NAMES = { gemini: 'Gemini', claude: 'Claude' };
+      const aiName = (provider) => AI_NAMES[provider] || AI_NAMES.gemini;
+      const currentAiProvider = () => aiChoice || aiShopProvider;
+
+      function renderAiPickers() {
+        const slots = document.querySelectorAll('[data-ai-slot]');
+        const show = Boolean(cloud) && (cloudRole === 'owner' || cloudRole === 'editor');
+        slots.forEach((slot) => {
+          slot.classList.toggle('hidden', !show);
+          if (!show) { slot.innerHTML = ''; return; }
+          if (cloudRole !== 'owner') {
+            slot.textContent = 'Đang soạn bằng ' + aiName(aiShopProvider);
+            return;
+          }
+          const options = ['gemini', 'claude'].map((provider) =>
+            `<option value="${provider}"${provider === currentAiProvider() ? ' selected' : ''}>${aiName(provider)}${aiReady[provider] ? '' : ' (chưa có khóa)'}</option>`).join('');
+          slot.innerHTML = `<label class="inline-flex items-center gap-1.5 font-semibold">Soạn bằng:
+            <select aria-label="Soạn bằng" onchange="setAiChoice(this.value)" class="rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[11px] font-bold text-slate-800">${options}</select></label>`;
+        });
+      }
+
+      window.setAiChoice = function (provider) {
+        aiChoice = provider === 'claude' || provider === 'gemini' ? provider : null;
+        renderAiPickers();
+      };
+
+      // One AI call. The owner's per-call pick is sent as `provider` and then forgotten; an editor sends nothing.
+      async function aiRequest(action, fields) {
+        const extra = cloudRole === 'owner' && aiChoice ? { provider: aiChoice } : {};
+        try { return await cloud.request(action, { ...fields, ...extra }); }
+        finally { aiChoice = null; renderAiPickers(); }
+      }
+
+      function renderAiSettings() {
+        const card = document.getElementById('studio-ai-settings');
+        if (!card) return;
+        card.classList.toggle('hidden', !(cloud && cloudRole === 'owner'));
+        for (const provider of ['gemini', 'claude']) {
+          const on = aiShopProvider === provider;
+          const button = document.getElementById('ai-default-' + provider);
+          button.className = 'rounded-lg px-3 py-2 text-left ' + (on ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500');
+          button.setAttribute('aria-pressed', String(on));
+          document.getElementById('ai-ready-' + provider).textContent =
+            `${aiName(provider)}: ${aiReady[provider] ? 'Đã cấu hình' : 'Chưa có khóa'}`;
+        }
+      }
+
+      window.setShopAiProvider = async function (provider) {
+        if (!cloud || cloudRole !== 'owner' || provider === aiShopProvider) return;
+        if (provider === 'claude' && !window.confirm('Claude tính tiền theo mỗi lần dùng. Đổi AI mặc định của cả shop sang Claude?')) return;
+        const status = document.getElementById('studio-ai-status');
+        status.textContent = 'Đang lưu...';
+        try {
+          await cloud.setAiProvider(provider);
+          aiShopProvider = provider;
+          status.textContent = '';
+          showToast('Shop sẽ soạn bài bằng ' + aiName(provider) + '.');
+        } catch (error) { status.textContent = error.message; }
+        renderAiSettings();
+        renderAiPickers();
+      };
 
       function setSettingsBadge(count) {
         pendingCount = count;
@@ -1531,7 +1625,7 @@ window.CODI_CLOUD = {
       async function callN8nWebhook(payload) {
         if (cloud) {
           const { action, ...fields } = payload;
-          return cloud.request(action, fields);
+          return aiRequest(action, fields);
         }
         const url = (state.settings.webhookUrl || '').trim();
         if (!url) throw new Error('NO_WEBHOOK');
@@ -1731,6 +1825,10 @@ window.CODI_CLOUD = {
         if (!tempUploadedFile) {
           const problem = pageLinkProblem(url);
           if (problem) { status.textContent = problem; return; }
+          if (currentAiProvider() === 'gemini') {
+            status.textContent = 'Link ảnh chỉ dùng được khi chọn Claude. Hãy tải ảnh lên hoặc đổi sang Claude.';
+            return;
+          }
         }
         aiVisionBusy = true;
         button.disabled = true;
@@ -1743,7 +1841,7 @@ window.CODI_CLOUD = {
           } else {
             fields.image_url = url;
           }
-          const { analysis } = await cloud.request('analyze_image', fields);
+          const { analysis } = await aiRequest('analyze_image', fields);
           if (!analysis) throw new Error('AI chưa đọc được ảnh này. Thử ảnh rõ hơn.');
           const name = document.getElementById('prod-name');
           if (!name.value.trim() && analysis.ten_mon) name.value = analysis.ten_mon;
@@ -1822,6 +1920,7 @@ window.CODI_CLOUD = {
           closeModal('modal-product-detail');
           runAiWeeklyGenerator({ productId: id });
         };
+        renderAiPickers();
         document.getElementById('detail-import').textContent = formatVnd(p.importVnd);
         document.getElementById('detail-sell').textContent = formatVnd(p.sellVnd);
         document.getElementById('detail-img-wrap').innerHTML = `<img src="${escapeHtml(safeImageSrc(p.image))}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" />`;
@@ -1855,9 +1954,10 @@ window.CODI_CLOUD = {
         lucide.createIcons();
 
         const hasWebhook = Boolean(cloud || state.settings.webhookUrl?.trim());
+        const aiLabel = aiName(currentAiProvider());
 
         if (hasWebhook) {
-          stepTxt.textContent = cloud ? 'Đang gửi món & DNA Shop cho Claude (có thể mất tới 1-2 phút)...' : 'Đang gửi Kho đồ & DNA Shop sang n8n AI...';
+          stepTxt.textContent = cloud ? `Đang gửi món & DNA Shop cho ${aiLabel} (có thể mất tới 1-2 phút)...` : 'Đang gửi Kho đồ & DNA Shop sang n8n AI...';
           bar.style.width = '35%';
 
           try {
@@ -1883,11 +1983,11 @@ window.CODI_CLOUD = {
 
             const data = await callN8nWebhook(payload);
             bar.style.width = '85%';
-            stepTxt.textContent = 'Đang nhận kế hoạch bài viết từ Claude...';
+            stepTxt.textContent = cloud ? `Đang nhận kế hoạch bài viết từ ${aiLabel}...` : 'Đang nhận kế hoạch bài viết từ n8n AI...';
 
             const rawPosts = Array.isArray(data) ? data : (Array.isArray(data.posts) ? data.posts : []);
             if (rawPosts.length === 0) {
-              throw new Error(cloud ? 'Claude không trả về bài viết nào dùng được.' : 'n8n không trả về danh sách bài viết hợp lệ.');
+              throw new Error(cloud ? `${aiLabel} không trả về bài viết nào dùng được.` : 'n8n không trả về danh sách bài viết hợp lệ.');
             }
 
             const newDrafts = rawPosts.map((item, idx) => {
@@ -1919,7 +2019,7 @@ window.CODI_CLOUD = {
             bar.style.width = '100%';
             setTimeout(() => {
               modal.classList.add('hidden');
-              showToast(`${cloud ? 'Claude' : 'n8n AI'} đã tạo xong ${newDrafts.length} bài viết mới!`, 'ai');
+              showToast(`${cloud ? aiName(data.provider || aiLabel.toLowerCase()) : 'n8n AI'} đã tạo xong ${newDrafts.length} bài viết mới!`, 'ai');
               switchTab('drafts');
             }, 250);
             return;
@@ -2165,6 +2265,7 @@ window.CODI_CLOUD = {
               ${safeSourceUrl(d.sourceUrl) ? `<a class="inline-block text-xs font-semibold text-indigo-700 underline" href="${escapeHtml(safeSourceUrl(d.sourceUrl))}" target="_blank" rel="noopener noreferrer">Nguồn tham khảo của Javis</a>` : ''}
 
               <!-- Action Buttons -->
+              <div data-ai-slot data-write class="text-[11px] text-slate-600"></div>
               <div class="flex items-center gap-2 pt-0.5">
                 <button type="button" data-write id="btn-rewrite-${d.id}" onclick="cycleDraftTone('${d.id}')" class="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-1 transition active:scale-95">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
@@ -2182,6 +2283,7 @@ window.CODI_CLOUD = {
           `;
         }).join('');
 
+        renderAiPickers();
         lucide.createIcons();
       }
 

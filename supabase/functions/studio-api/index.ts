@@ -1,5 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { writeRefusal } from "../_shared/studio_roles.mjs";
+import {
+  ANALYZE_SYSTEM, claudeFailure, cleanAnalysis, cleanPosts, cleanProducts, generateInstructions,
+  imageUrl, parseModelJson,
+} from "../_shared/studio_ai.mjs";
 
 const env = (name: string) => Deno.env.get(name) || "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -157,32 +161,72 @@ async function writer(req: Request, workspace: string) {
   return membership.role;
 }
 
-async function ai(body: Record<string, unknown>) {
+// One Anthropic call. Turns every failure (network, timeout, HTTP error) into a Vietnamese InputError.
+async function claude(system: string, content: unknown, maxTokens: number, timeoutMs: number) {
   need(env("STUDIO_ANTHROPIC_KEY"), "Chưa cấu hình Claude cho Studio.", 503);
-  const rewrite = body.action === "rewrite_caption";
-  const input = rewrite
-    ? { caption: text(body.caption, 4000), tone: text(body.tone, 150) }
-    : { dna: body.dna, products: body.products, cta: body.cta };
-  const instructions = rewrite
-    ? "Viết lại caption tiếng Việt theo giọng đã cho, giữ giá và CTA. Chỉ trả caption."
-    : "Gom nhóm thời trang và soạn tối đa 5 bài từ dữ liệu. Trả duy nhất một mảng JSON (không markdown, không giải thích), mỗi phần tử có tuyen_do, caption, channels. Để suggested_time rỗng. Chỉ dùng IG, Threads, FB.";
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": env("STUDIO_ANTHROPIC_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: env("STUDIO_CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: 4096,
-      system: instructions, messages: [{ role: "user", content: JSON.stringify(input) }] }),
-    signal: AbortSignal.timeout(55000),
-  });
-  need(response.ok, "Claude chưa trả kết quả.", 502);
-  const result = await response.json();
-  const output = result.content?.filter((part: { type?: string }) => part.type === "text")
+  let response: Response;
+  try {
+    response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": env("STUDIO_ANTHROPIC_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: env("STUDIO_CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: maxTokens,
+        system, messages: [{ role: "user", content }] }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const slow = error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new InputError(slow
+      ? `Claude trả lời quá lâu (hơn ${Math.round(timeoutMs / 1000)} giây). Thử lại, hoặc chọn ít món hơn.`
+      : "Không kết nối được tới Claude. Thử lại sau ít phút.", slow ? 504 : 502);
+  }
+  if (!response.ok) {
+    const failure = claudeFailure(response.status, await response.text().catch(() => ""));
+    throw new InputError(failure.message, failure.status);
+  }
+  const result = await response.json().catch(() => null);
+  const output = result?.content?.filter((part: { type?: string }) => part.type === "text")
     .map((part: { text: string }) => part.text).join("").trim();
   need(output, "Claude không trả nội dung.", 502);
-  if (rewrite) return { status: "ok", caption: output };
-  let posts;
-  try { posts = JSON.parse(output.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { posts = null; }
-  need(Array.isArray(posts), "Claude trả dữ liệu sai định dạng.", 502);
+  return { output: output as string, truncated: result?.stop_reason === "max_tokens" };
+}
+
+async function ai(body: Record<string, unknown>) {
+  if (body.action === "rewrite_caption") {
+    const { output } = await claude(
+      "Viết lại caption tiếng Việt theo giọng đã cho, giữ giá và CTA. Chỉ trả caption.",
+      JSON.stringify({ caption: text(body.caption, 4000), tone: text(body.tone, 150) }), 4096, 55000);
+    return { status: "ok", caption: output };
+  }
+  const products = cleanProducts(body.products);
+  need(products.length, "Kho đồ chưa có món hợp lệ để soạn bài.");
+  const max = Number.isInteger(body.max_posts) && (body.max_posts as number) >= 1 && (body.max_posts as number) <= 5
+    ? body.max_posts as number : 5;
+  const input = { dna: body.dna, products, cta: body.cta };
+  const { output, truncated } = await claude(generateInstructions(products.length, max), JSON.stringify(input), 4096, 100000);
+  const posts = cleanPosts(parseModelJson(output, "array"), max);
+  need(posts.length, truncated
+    ? "Claude viết quá dài nên bị cắt giữa chừng. Thử lại với ít món hơn."
+    : "Claude trả dữ liệu sai định dạng, không có bài nào dùng được. Thử lại.", 502);
   return { status: "ok", posts };
+}
+
+async function analyzeImage(body: Record<string, unknown>, workspace: string) {
+  let url: string | null;
+  if (body.image_path) {
+    url = await signedImage(imagePath(body.image_path, workspace), 300);
+  } else {
+    need(body.image_url, "Cần ảnh hoặc link ảnh để AI xem.");
+    url = imageUrl(body.image_url);
+    need(url, "Link ảnh phải bắt đầu bằng https://, không chứa tài khoản và dài tối đa 2000 ký tự.");
+  }
+  // Claude downloads the URL itself: this server never fetches a client-supplied address.
+  const { output } = await claude(ANALYZE_SYSTEM, [
+    { type: "image", source: { type: "url", url } },
+    { type: "text", text: "Phân tích ảnh sản phẩm này theo đúng định dạng JSON đã yêu cầu." },
+  ], 1024, 55000);
+  const analysis = cleanAnalysis(parseModelJson(output, "object"));
+  need(analysis, "Claude không nhận ra món trong ảnh hoặc trả sai định dạng. Thử lại với ảnh rõ hơn.", 502);
+  return { status: "ok", analysis };
 }
 
 Deno.serve(async (req) => {
@@ -252,6 +296,7 @@ Deno.serve(async (req) => {
       return reply({ status: "ok", revision });
     }
     if (body.action === "generate_plan" || body.action === "rewrite_caption") return reply(await ai(body));
+    if (body.action === "analyze_image") return reply(await analyzeImage(body, workspace));
     const id = postId(body.post_id);
     if (body.action === "approve_post") {
       need(Array.isArray(body.channels) && body.channels.length && body.channels.every((c: string) => channels.includes(c)), "Chọn kênh đăng hợp lệ.");

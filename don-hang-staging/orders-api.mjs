@@ -405,6 +405,18 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     return { ok: true };
   }
 
+  // Quick entry: draft an order from pasted text and/or shrunk images. The server never saves anything.
+  async function aiDraft({ workspaceId, text = '', images = [] }) {
+    const { data, error } = await (await getClient()).functions.invoke('order-ai', { body: { workspace_id: workspaceId, text, images } });
+    if (error) {
+      let msg = null, status = null;
+      try { status = error.context?.status ?? null; msg = (await error.context?.json?.())?.message ?? null; } catch { /* body not JSON */ }
+      throw new OrdersApiError('AI_DRAFT_FAILED', msg || (status === 429 ? 'Hôm nay đã dùng hết lượt nhập nhanh bằng AI.' : 'Chưa nhập nhanh được. Thử lại hoặc nhập tay.'), { status });
+    }
+    if (!data || data.status !== 'ok' || !data.draft) throw new OrdersApiError('AI_DRAFT_FAILED', data?.message || 'AI chưa đọc được nội dung này.');
+    return { draft: data.draft, missing: Array.isArray(data.missing) ? data.missing : [], tier: data.tier === 'paid' ? 'paid' : 'free', remaining: Number.isInteger(data.remaining) ? data.remaining : null };
+  }
+
   // Realtime: orders of the active shop (all events) + new payment reports (RLS limits rows to owned shops).
   // Resolves to an unsubscribe function (idempotent). onChange({table, type, record}).
   async function subscribe(onChange) {
@@ -439,7 +451,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
 
   return {
     signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
-    listOrders, getOrder, todayCounts, listOrdersToCheck, subscribe, telegramTest,
+    listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
     listOpenReports, getSettings, getFxData, latestActivity,
     saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
     rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
@@ -452,7 +464,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
 const defaultApi = createOrdersApi();
 export const {
   signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
-  listOrders, getOrder, todayCounts, listOrdersToCheck, subscribe, telegramTest,
+  listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
   listOpenReports, getSettings, getFxData, latestActivity,
   saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
   rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,

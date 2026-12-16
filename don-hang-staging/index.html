@@ -61,6 +61,7 @@
     .badge-deposited { background:var(--accent-soft); color:var(--accent-dark); }
     .badge-completed { background:#dcfce7; color:var(--ok); }
     .badge-cancelled { background:#e2e8f0; color:var(--muted); }
+    .input.needs { border-color:#f59e0b; background:#fffbeb; }
     .due { font-size:12px; font-weight:700; color:var(--muted); }
     .due-late { color:#b91c1c; }
     .due-soon { color:#b45309; }
@@ -179,6 +180,24 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-ai" aria-labelledby="ai-title">
+    <form id="form-ai">
+      <h2 id="ai-title">Nhập nhanh bằng AI</h2>
+      <p class="muted small">Dán ảnh chụp tin nhắn của khách hoặc dán đoạn chữ. AI chỉ điền những gì đọc rõ, chỗ nào thiếu sẽ để trống và tô vàng để bạn tự nhập. AI không tự lưu đơn.</p>
+      <label class="btn btn-ghost" for="ai-pick">Chọn ảnh từ máy</label>
+      <input id="ai-pick" type="file" accept="image/*" multiple class="hidden" />
+      <p class="muted small" id="ai-files" aria-live="polite"></p>
+      <label class="field" for="ai-text">Hoặc dán đoạn tin nhắn
+        <textarea id="ai-text" class="input" rows="4" maxlength="6000" placeholder="Dán tin nhắn của khách vào đây"></textarea>
+      </label>
+      <p class="muted small">Nội dung sẽ được gửi tới Google Gemini để đọc. Ở bản miễn phí, Google có thể dùng nội dung đó để cải thiện sản phẩm, nên che bớt địa chỉ và số tài khoản trong ảnh. Ảnh được thu nhỏ trên máy bạn và không được lưu lại.</p>
+      <p class="err" id="ai-error" role="alert"></p>
+      <div class="row">
+        <button type="button" class="btn btn-ghost grow" id="ai-cancel">Đóng</button>
+        <button class="btn btn-primary grow" id="ai-submit">Đọc đơn</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="dlg-confirm" aria-labelledby="confirm-title">
     <form id="form-confirm">
       <h2 id="confirm-title">Xác nhận đã nhận tiền</h2>
@@ -233,6 +252,7 @@
     import {
       esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, parseRateInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage, checkRowHtml,
     } from './view.mjs';
+    import { applyDraft, needsTarget, needsSummary, shrinkImageFile, FREE_TIER_NOTICE, PAID_TIER_NOTICE } from './ai-draft.mjs';
     import { BANK_BINS } from '../shared/money.mjs';
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
     import {
@@ -474,7 +494,7 @@
           <p id="ed-conflict-text"></p>
           <button type="button" class="btn btn-primary" id="ed-reload">Tải lại bản mới</button>
         </div>
-        ${isNew ? '<h2 class="section" style="margin:4px 0 0">Lên đơn mới</h2>' : `<section class="card" aria-label="Tình trạng đơn">
+        ${isNew ? '<div class="row between"><h2 class="section" style="margin:4px 0 0">Lên đơn mới</h2><button type="button" class="btn btn-ghost" id="ai-open">✨ Nhập nhanh bằng AI</button></div>' : `<section class="card" aria-label="Tình trạng đơn">
           <div class="row between"><strong class="code" id="ed-code">${esc(order.order_code)}</strong><span class="badge badge-${esc(order.status)}">${esc(statusLabel(order.status))}</span></div>
           <div class="step"><span class="dots" aria-hidden="true">${[0, 1, 2, 3, 4].map((n) => `<i class="${n <= order.tracking_step ? 'on' : ''}"></i>`).join('')}</span><span>${esc(stepLabel(order.tracking_step))}</span></div>
           ${order.last_activity ? `<div class="muted small">${esc(historyLine(order.last_activity))}</div>` : ''}
@@ -544,8 +564,65 @@
       updateDerived();
       refreshRateHint();
       wireEditor();
+      if (isNew) $('ai-open').addEventListener('click', openAi);
       if (!isNew) drawMore();
     }
+
+    // ---- quick entry: paste or pick chat screenshots / text, AI drafts the form, the owner reviews and saves
+    const AI = { files: [] };
+    function aiFilesLine() {
+      $('ai-files').textContent = AI.files.length ? `Đã chọn ${AI.files.length} ảnh (tối đa 3).` : 'Chưa có ảnh. Bạn có thể dán ảnh (Ctrl+V) vào đây hoặc bấm chọn ảnh.';
+    }
+    function aiAddFiles(list) {
+      const imgs = [...list].filter((f) => /^image\//.test(f.type));
+      if (!imgs.length) return;
+      AI.files = [...AI.files, ...imgs].slice(0, 3);
+      $('ai-error').textContent = '';
+      aiFilesLine();
+    }
+    function openAi() {
+      AI.files = []; $('ai-text').value = ''; $('ai-error').textContent = ''; $('ai-pick').value = '';
+      aiFilesLine();
+      $('dlg-ai').showModal();
+    }
+    function markNeeds(keys) {
+      document.querySelectorAll('.input.needs').forEach((el) => el.classList.remove('needs'));
+      let first = null;
+      for (const k of keys) {
+        const t = needsTarget(k);
+        const sel = t.it === null ? `[data-f="${t.f}"]:not([data-it]):not([data-tr])` : `[data-it="${t.it}"][data-f="${t.f}"]`;
+        const el = document.querySelector(`#editor ${sel}`);
+        if (el) { el.classList.add('needs'); first ??= el; }
+      }
+      first?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    $('ai-pick').addEventListener('change', (e) => { aiAddFiles(e.target.files); e.target.value = ''; });
+    $('dlg-ai').addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); aiAddFiles(files); }
+    });
+    $('ai-cancel').addEventListener('click', () => $('dlg-ai').close());
+    $('form-ai').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = $('ai-text').value.trim();
+      const err = $('ai-error'); err.textContent = '';
+      if (!text && !AI.files.length) { err.textContent = 'Hãy dán ảnh hoặc đoạn tin nhắn của khách.'; return; }
+      await busy($('ai-submit'), async () => {
+        try {
+          const images = [];
+          for (const f of AI.files) images.push(await shrinkImageFile(f));
+          const r = await api.aiDraft({ workspaceId: S.ws.id, text, images });
+          const rateFor = (code) => { const eff = effectiveRate(code, E.fx.rates, E.fx.overrides); return eff ? formatRateInput(eff.vndPerUnit) : ''; };
+          const out = applyDraft(E.form, r.draft, { rateFor });
+          E.form = out.form; E.dirty = true;
+          $('dlg-ai').close();
+          drawEditor();
+          markNeeds(out.needs);
+          toast(needsSummary(out.needs), out.needs.length ? 'info' : 'ok', 9000);
+          toast(r.tier === 'paid' ? PAID_TIER_NOTICE : FREE_TIER_NOTICE, 'info', 9000);
+        } catch (ex) { err.textContent = errText(ex); }
+      });
+    });
     function drawTracking() {
       const box = $('ed-trk');
       box.innerHTML = E.form.tracking.length ? E.form.tracking.map(trackHtml).join('') : '<p class="muted small">Chưa có mã vận đơn.</p>';
@@ -590,6 +667,7 @@
         if (t.dataset.it !== undefined) E.form.items[Number(t.dataset.it)][k] = t.value;
         else if (t.dataset.tr !== undefined) E.form.tracking[Number(t.dataset.tr)][k] = t.value;
         else E.form[k] = t.value;
+        t.classList.remove('needs');
         E.dirty = true;
         $('ed-error').textContent = '';
         if (k === 'currency') {

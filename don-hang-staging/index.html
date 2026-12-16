@@ -636,7 +636,7 @@
       const dep = depositSummary(t.salePrice, Number.isFinite(pct) ? pct : 50);
       document.querySelectorAll('[data-sub]').forEach((el) => { el.textContent = formatVnd(t.items[Number(el.dataset.sub)]?.subtotalVnd ?? 0); });
       $('sum-sale').textContent = formatVnd(t.salePrice);
-      $('sum-pct').textContent = String(Math.min(100, Math.max(50, Math.round(pct) || 50)));
+      $('sum-pct').textContent = String(Math.min(100, Math.max(MIN_DEPOSIT_PCT, Math.round(pct) || 50)));
       $('sum-dep').textContent = formatVnd(dep.amount);
       $('sum-rem').textContent = formatVnd(dep.remaining);
       $('sum-profit').textContent = formatVnd(t.profit);

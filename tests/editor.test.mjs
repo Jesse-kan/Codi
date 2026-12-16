@@ -198,3 +198,10 @@ test('editorErrorText: ORDER_LOCKED while changing vn_ship after settlement has 
   assert.match(editorErrorText({ code: 'ORDER_LOCKED' }, { shipLocked: true }), /Phí ship đã khóa vì đơn đã tất toán/);
   assert.match(editorErrorText({ code: 'ORDER_LOCKED' }), /đã nhận tiền/);
 });
+
+test('Orders page does not clamp the shown deposit percent to the old 50% floor', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../don-hang-staging/index.html', import.meta.url), 'utf8');
+  assert.ok(!/Math\.max\(50\b/.test(html), 'a 50 clamp is back in index.html');
+  assert.match(html, /sum-pct'\)\.textContent = String\(Math\.min\(100, Math\.max\(MIN_DEPOSIT_PCT/);
+});

@@ -118,6 +118,7 @@
     .toggle-checkbox:checked + .toggle-label {
       background-color: #4F46E5;
     }
+      body.role-viewer [data-write] { display: none !important; }
   </style>
 </head>
 <body>
@@ -155,7 +156,7 @@
           <h2 class="text-lg font-extrabold text-slate-900">Kho đồ</h2>
           <p id="vault-count-label" class="text-xs text-slate-500">0 sản phẩm sẵn sàng lên bài</p>
         </div>
-        <button type="button" onclick="openAddProductModal()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition">
+        <button type="button" data-write onclick="openAddProductModal()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition">
           <i data-lucide="plus" class="w-4 h-4"></i>
           Thêm món
         </button>
@@ -174,7 +175,7 @@
             <p class="text-[11px] text-indigo-100/90 leading-relaxed">Tự phân loại gu đồ trong kho, viết caption đúng giọng shop và gợi ý khung giờ vàng.</p>
           </div>
         </div>
-        <button type="button" onclick="runAiWeeklyGenerator()" class="mt-3 w-full bg-white hover:bg-indigo-50 active:scale-[0.99] text-indigo-700 font-bold text-xs py-2.5 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 transition">
+        <button type="button" data-write onclick="runAiWeeklyGenerator()" class="mt-3 w-full bg-white hover:bg-indigo-50 active:scale-[0.99] text-indigo-700 font-bold text-xs py-2.5 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 transition">
           <i data-lucide="sparkles" class="w-4 h-4"></i>
           AI Lên tuyến &amp; viết bài tuần này
         </button>
@@ -195,7 +196,7 @@
           <h2 class="text-lg font-extrabold text-slate-900">Duyệt bài AI</h2>
           <p id="drafts-subtitle" class="text-xs text-slate-500">0 bài nháp chờ duyệt 1 chạm</p>
         </div>
-        <button type="button" onclick="runAiWeeklyGenerator()" class="inline-flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold px-3 py-2 rounded-xl transition">
+        <button type="button" data-write onclick="runAiWeeklyGenerator()" class="inline-flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold px-3 py-2 rounded-xl transition">
           <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
           Viết thêm
         </button>
@@ -247,8 +248,35 @@
       <div id="studio-cloud-controls" class="hidden space-y-2 rounded-xl border border-slate-200 bg-white p-3">
         <p id="studio-sync-status" role="status" class="text-xs text-slate-600"></p>
         <button type="button" onclick="refreshStudio()" class="rounded-lg border px-2 py-1 text-xs">Tải dữ liệu chung</button>
-        <button type="button" onclick="migrateStudioData()" id="studio-migrate" class="hidden rounded-lg border px-2 py-1 text-xs">Chuyển kho và bản nháp từ máy này</button>
+        <button type="button" data-write onclick="migrateStudioData()" id="studio-migrate" class="hidden rounded-lg border px-2 py-1 text-xs">Chuyển kho và bản nháp từ máy này</button>
         <button type="button" onclick="signOutStudio()" class="rounded-lg border px-2 py-1 text-xs">Đăng xuất</button>
+      </div>
+
+      <div id="studio-account" class="hidden space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+        <h3 class="text-sm font-bold text-slate-900">Tài khoản của bạn</h3>
+        <p id="studio-account-info" class="text-xs text-slate-600"></p>
+        <form id="studio-password-form" class="flex gap-2">
+          <label class="sr-only" for="studio-new-password">Mật khẩu mới</label>
+          <input id="studio-new-password" type="password" minlength="8" required autocomplete="new-password" placeholder="Đặt hoặc đổi mật khẩu (từ 8 ký tự)" class="min-w-0 flex-1 rounded-lg border px-3 py-2 text-xs" />
+          <button class="shrink-0 rounded-lg border px-3 py-2 text-xs font-bold">Lưu</button>
+        </form>
+      </div>
+
+      <div id="studio-members" class="hidden space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-900">Thành viên và quyền</h3>
+          <button type="button" onclick="loadStudioMembers()" class="rounded-lg border px-2 py-1 text-xs">Tải lại</button>
+        </div>
+        <p class="text-[11px] text-slate-500">Quản trị: làm mọi việc, duyệt thành viên, xem Đơn hàng. Biên tập: sửa kho, bài nháp, lịch và dùng AI. Chỉ xem: chỉ đọc.</p>
+        <p id="studio-members-status" role="status" class="text-xs text-rose-600"></p>
+        <div>
+          <h4 class="mb-1 text-xs font-bold text-slate-700">Chờ duyệt <span id="studio-pending-count" class="text-rose-600"></span></h4>
+          <div id="studio-pending-list" class="space-y-2"></div>
+        </div>
+        <div>
+          <h4 class="mb-1 text-xs font-bold text-slate-700">Thành viên hiện tại</h4>
+          <div id="studio-member-list" class="space-y-2"></div>
+        </div>
       </div>
 
       <form id="settings-form" class="space-y-4" onsubmit="saveSettingsForm(event)">
@@ -373,7 +401,7 @@
           </div>
         </div>
 
-        <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm py-3.5 rounded-2xl shadow-md flex items-center justify-center gap-2 transition">
+        <button type="submit" data-write class="w-full bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm py-3.5 rounded-2xl shadow-md flex items-center justify-center gap-2 transition">
           <i data-lucide="save" class="w-4 h-4"></i>
           Lưu cài đặt
         </button>
@@ -404,8 +432,9 @@
         <span class="text-[11px] font-bold">Lịch đăng</span>
       </button>
 
-      <button type="button" data-tab-btn="settings" onclick="switchTab('settings')" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
+      <button type="button" data-tab-btn="settings" onclick="switchTab('settings')" class="nav-tab-btn relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
         <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+        <span id="settings-nav-badge" class="hidden absolute right-3 top-0 min-w-4 rounded-full bg-rose-600 px-1 text-center text-[10px] font-extrabold leading-4 text-white" aria-label="Yêu cầu chờ duyệt"></span>
         <span class="text-[11px] font-bold">Cài đặt</span>
       </button>
 
@@ -444,6 +473,15 @@
           </label>
         </div>
 
+        <!-- AI vision: link to an image + button -->
+        <div class="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-2.5">
+          <label class="block text-xs font-bold text-slate-700" for="prod-image-url">Hoặc dán link ảnh (https, kết thúc .jpg .png .webp)</label>
+          <input type="url" id="prod-image-url" oninput="resetAiVision()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="https://.../anh-san-pham.jpg" />
+          <button type="button" data-write id="btn-ai-vision" onclick="runAiVision()" class="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-bold text-white transition active:scale-[0.99]">AI xem ảnh</button>
+          <p id="ai-vision-status" role="status" class="text-[11px] text-slate-600"></p>
+          <div id="ai-vision-quote" class="hidden rounded-lg border border-emerald-200 bg-white p-2 text-xs text-slate-700"></div>
+        </div>
+
         <!-- Link Paste -->
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">Hoặc dán link sản phẩm (Taobao / 1688)</label>
@@ -475,6 +513,12 @@
         <div class="flex items-center justify-between bg-emerald-50 border border-emerald-200/70 rounded-xl px-3.5 py-2.5">
           <span class="text-xs font-semibold text-emerald-800">Giá bán gợi ý:</span>
           <span id="suggested-sell-price" class="text-sm font-extrabold text-emerald-700">0đ</span>
+        </div>
+
+        <!-- Notes (AI fills, you can edit) -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1" for="prod-notes">Ghi chú (màu, chất liệu, kiểu dáng)</label>
+          <textarea id="prod-notes" rows="3" maxlength="600" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" placeholder="AI sẽ điền sau khi xem ảnh, bạn có thể sửa"></textarea>
         </div>
 
         <!-- Line Selector -->
@@ -510,6 +554,7 @@
           <span id="detail-source-tag" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">Taobao</span>
         </div>
         <h3 id="detail-name" class="text-base font-extrabold text-slate-900"></h3>
+        <p id="detail-notes" class="mt-1 whitespace-pre-line text-xs text-slate-600"></p>
         <div class="grid grid-cols-2 gap-2 mt-3">
           <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
             <div class="text-[10px] text-slate-500 font-semibold">Giá nhập quy đổi</div>
@@ -521,8 +566,9 @@
           </div>
         </div>
       </div>
+      <button type="button" data-write id="btn-compose-product" class="w-full rounded-xl bg-indigo-600 py-3 text-xs font-bold text-white transition active:scale-[0.99]">Soạn bài từ món này</button>
       <div class="flex gap-2 pt-1">
-        <button type="button" id="btn-delete-product" class="flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
+        <button type="button" data-write id="btn-delete-product" class="flex-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 transition">
           <i data-lucide="trash-2" class="w-4 h-4"></i>
           Xóa khỏi kho
         </button>
@@ -567,13 +613,35 @@
   </div>
 
   <dialog id="studio-login" class="w-[min(90vw,28rem)] rounded-2xl bg-white p-6 shadow-xl backdrop:bg-slate-950/60">
+    <div class="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist" aria-label="Đăng nhập hoặc đăng ký">
+      <button type="button" role="tab" id="login-tab-in" aria-selected="true" onclick="setLoginTab('in')" class="rounded-lg bg-white px-3 py-2 text-slate-900 shadow-sm">Đăng nhập</button>
+      <button type="button" role="tab" id="login-tab-up" aria-selected="false" onclick="setLoginTab('up')" class="rounded-lg px-3 py-2 text-slate-500">Đăng ký</button>
+    </div>
     <form id="studio-login-form" class="space-y-3">
-      <h2 class="text-lg font-bold">Đăng nhập Codi Studio</h2>
-      <label class="block text-sm" for="studio-email">Email đã được cấp quyền</label>
-      <input id="studio-email" type="email" required class="w-full rounded-lg border px-3 py-2" />
-      <button class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white">Gửi link đăng nhập</button>
+      <h2 id="studio-login-title" class="text-lg font-bold">Đăng nhập Codi Studio</h2>
+      <p id="studio-login-hint" class="text-xs text-slate-500">Đăng nhập bằng email và mật khẩu của bạn.</p>
+      <label class="block text-sm" for="studio-email">Email</label>
+      <input id="studio-email" type="email" required autocomplete="email" class="w-full rounded-lg border px-3 py-2" />
+      <label class="block text-sm" for="studio-password">Mật khẩu (tối thiểu 8 ký tự)</label>
+      <input id="studio-password" type="password" required minlength="8" autocomplete="current-password" class="w-full rounded-lg border px-3 py-2" />
+      <label class="flex items-center gap-2 text-xs text-slate-600"><input id="studio-show-password" type="checkbox" onchange="document.getElementById('studio-password').type = this.checked ? 'text' : 'password'" /> Hiện mật khẩu</label>
+      <button id="studio-login-submit" class="w-full rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white">Đăng nhập</button>
       <p id="studio-login-status" role="status" class="text-sm"></p>
+      <button type="button" id="studio-login-link" class="text-xs text-slate-500 underline">Chủ shop chưa đặt mật khẩu? Gửi link đăng nhập qua email</button>
     </form>
+  </dialog>
+
+  <dialog id="studio-pending" class="w-[min(90vw,28rem)] rounded-2xl bg-white p-6 shadow-xl backdrop:bg-slate-950/60">
+    <div class="space-y-3">
+      <h2 id="studio-pending-title" class="text-lg font-bold">Đang chờ chủ shop duyệt</h2>
+      <p id="studio-pending-text" class="text-sm text-slate-600"></p>
+      <p id="studio-pending-email" class="text-xs font-semibold text-slate-500"></p>
+      <p id="studio-pending-status" role="status" class="text-sm text-rose-600"></p>
+      <div class="flex gap-2">
+        <button type="button" id="studio-pending-check" onclick="recheckStudioAccess()" class="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white">Kiểm tra lại</button>
+        <button type="button" onclick="signOutStudio()" class="flex-1 rounded-lg border px-3 py-2 text-sm font-bold">Đăng xuất</button>
+      </div>
+    </div>
   </dialog>
   <script>
 window.CODI_CLOUD = {
@@ -607,21 +675,35 @@ window.CODI_CLOUD = {
   async function request(action, fields = {}) {
     const login = await session();
     if (!login) throw new Error("Cần đăng nhập Codi Studio.");
-    const response = await fetch(new URL("/functions/v1/studio-api", config.url), {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + login.access_token,
-        apikey: config.publishableKey,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({ ...fields, action, workspace_id: workspaceId() })
-    });
-    const result = await response.json();
+    let response;
+    try {
+      response = await fetch(new URL("/functions/v1/studio-api", config.url), {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + login.access_token,
+          apikey: config.publishableKey,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ ...fields, action, workspace_id: workspaceId() })
+      });
+    } catch {
+      throw new Error("Không kết nối được máy chủ Studio. Kiểm tra mạng rồi thử lại.");
+    }
+    // A gateway error (timeout, expired token) is not JSON: say what happened instead of a parse error.
+    const result = await response.json().catch(() => null);
     if (!response.ok) {
-      const error = new Error(result.message || "Kết nối Studio thất bại.");
+      const byStatus = {
+        401: "Phiên đăng nhập đã hết hạn. Đăng xuất rồi đăng nhập lại.",
+        404: "Máy chủ Studio chưa được cài hàm studio-api. Báo chủ shop deploy lại.",
+        504: "Máy chủ Studio trả lời quá lâu. Thử lại, hoặc chọn ít món hơn.",
+        546: "Máy chủ Studio dừng vì chạy quá lâu hoặc hết bộ nhớ. Thử lại với ít món hơn."
+      };
+      const error = new Error((result && typeof result.message === "string" && result.message)
+        || byStatus[response.status] || "Máy chủ Studio lỗi (mã " + response.status + "). Thử lại sau.");
       error.status = response.status;
       throw error;
     }
+    if (!result) throw new Error("Máy chủ Studio trả dữ liệu không đọc được. Thử lại sau.");
     return result;
   }
 
@@ -641,24 +723,89 @@ window.CODI_CLOUD = {
     return { imagePath: path, image: await signedImage(path) };
   }
 
+  // Postgres RPC errors arrive as short codes (see supabase/migrations/20261216000100_studio_members_access.sql).
+  const accessErrors = {
+    NOT_AUTHENTICATED: "Cần đăng nhập Codi Studio.",
+    FORBIDDEN: "Chỉ Quản trị của shop mới làm được việc này.",
+    NOT_FOUND: "Không tìm thấy yêu cầu hoặc thành viên này. Có thể đã được xử lý, hãy tải lại danh sách.",
+    ALREADY_DECIDED: "Yêu cầu này đã được xử lý trước đó. Hãy tải lại danh sách.",
+    INVALID_ROLE: "Quyền không hợp lệ.",
+    INVALID_DECISION: "Thao tác không hợp lệ.",
+    LAST_OWNER: "Shop phải còn ít nhất một Quản trị. Hãy cấp quyền Quản trị cho người khác trước.",
+    TOO_MANY_PENDING: "Đang có quá nhiều yêu cầu chờ duyệt. Thử lại sau."
+  };
+
+  async function rpc(name, args) {
+    const { data, error } = await (await client()).rpc(name, args);
+    if (!error) return data;
+    const code = String(error.message || "").trim();
+    const missing = error.code === "PGRST202" || /could not find the function/i.test(code);
+    const failure = new Error(missing
+      ? "Máy chủ chưa cài phần quản lý thành viên. Báo chủ shop chạy migration mới."
+      : accessErrors[code] || "Chưa xử lý được yêu cầu thành viên. Thử lại sau.");
+    failure.code = missing ? "MISSING" : code;
+    throw failure;
+  }
+
+  function authError(error) {
+    const message = String(error?.message || "");
+    if (/invalid login credentials/i.test(message)) return "Sai email hoặc mật khẩu.";
+    if (/already (been )?registered/i.test(message)) return "Email này đã có tài khoản. Hãy chuyển sang tab Đăng nhập.";
+    if (/email not confirmed/i.test(message)) return "Email chưa được xác nhận. Báo chủ shop tắt \"Confirm email\" trong Supabase (Authentication).";
+    if (/at least \d+ characters|weak|too short/i.test(message)) return "Mật khẩu quá ngắn hoặc quá yếu. Dùng ít nhất 8 ký tự.";
+    if (/valid email|invalid format|email address.*invalid/i.test(message)) return "Email không hợp lệ.";
+    if (/signups? (are |is )?(not allowed|disabled)/i.test(message)) return "Đăng ký tài khoản mới đang tắt. Báo chủ shop bật Email signup.";
+    if (/rate limit|only request this after|too many/i.test(message) || error?.status === 429) return "Thao tác quá nhanh. Đợi một lát rồi thử lại.";
+    if (/failed to fetch|network/i.test(message)) return "Không kết nối được mạng. Kiểm tra mạng rồi thử lại.";
+    return "Chưa đăng nhập được. Thử lại sau" + (message ? " (" + message + ")." : ".");
+  }
+
   window.studioCloud = {
     session,
     request,
     signedImage,
     uploadImage,
-    async signIn(email) {
+    async signInPassword(email, password) {
+      const { error } = await (await client()).auth.signInWithPassword({ email, password });
+      if (error) throw new Error(authError(error));
+    },
+    // Needs "Confirm email" OFF in Supabase: signUp then returns a session and the user is logged in at once.
+    async signUp(email, password) {
+      const { data, error } = await (await client()).auth.signUp({ email, password });
+      if (error) throw new Error(authError(error));
+      if (data.user?.identities?.length === 0) throw new Error("Email này đã có tài khoản. Hãy chuyển sang tab Đăng nhập.");
+      if (!data.session) {
+        throw new Error("Đã tạo tài khoản nhưng chưa đăng nhập được vì Supabase đang bật xác nhận email. Báo chủ shop tắt \"Confirm email\", rồi đăng nhập lại.");
+      }
+    },
+    // For accounts created before passwords existed (the shop owner): the old email link.
+    async signInLink(email) {
       const redirect = new URL(location.href);
       redirect.search = "";
       redirect.hash = "";
       const { error } = await (await client()).auth.signInWithOtp({
         email, options: { emailRedirectTo: redirect.href, shouldCreateUser: false }
       });
-      if (error) throw error;
+      if (error) throw new Error(authError(error));
+    },
+    async setPassword(password) {
+      const { error } = await (await client()).auth.updateUser({ password });
+      if (error) throw new Error(authError(error));
+    },
+    async user() {
+      return (await session())?.user || null;
     },
     async signOut() {
       const { error } = await (await client()).auth.signOut({ scope: "local" });
       if (error) throw error;
-    }
+    },
+    // Membership. access() creates the join request on first call; later calls only report the status.
+    access: () => rpc("request_studio_access", { ws: workspaceId() }),
+    listAccess: () => rpc("list_studio_access", { ws: workspaceId() }),
+    decideAccess: (uid, decision, role) => rpc("decide_studio_access", { ws: workspaceId(), uid, decision, role: role || null }),
+    listMembers: () => rpc("list_studio_members", { ws: workspaceId() }),
+    setMemberRole: (uid, role) => rpc("set_studio_member_role", { ws: workspaceId(), uid, role }),
+    removeMember: (uid) => rpc("remove_studio_member", { ws: workspaceId(), uid })
   };
 })();
 </script>
@@ -844,6 +991,7 @@ window.CODI_CLOUD = {
       }
 
       function renderCurrentScreen() {
+        applyRoleUi();
         updateNavBadge();
         updateN8nStatusPill();
         switchTab(activeTab);
@@ -951,30 +1099,102 @@ window.CODI_CLOUD = {
         } catch (error) { showToast(error.message, 'error'); }
       };
 
-      async function startCloud() {
-        if (!cloud) return;
-        const login = document.getElementById('studio-login');
-        const status = document.getElementById('studio-login-status');
-        login.showModal();
-        login.addEventListener('cancel', event => event.preventDefault());
-        document.getElementById('studio-login-form').addEventListener('submit', async event => {
-          event.preventDefault();
-          try {
-            await cloud.signIn(document.getElementById('studio-email').value.trim());
-            status.textContent = 'Kiểm tra email để mở link đăng nhập.';
-          } catch (error) { status.textContent = error.message; }
-        });
+      // ==================== TÀI KHOẢN VÀ THÀNH VIÊN ====================
+      const ROLE_LABELS = { owner: 'Quản trị', editor: 'Biên tập', viewer: 'Chỉ xem' };
+      let loginMode = 'in';
+      let pendingCount = 0;
+      let cloudStarted = false;
+
+      // Write buttons ([data-write]) are hidden for a viewer by the body.role-viewer CSS rule. The server refuses the write anyway (403).
+      function applyRoleUi() {
+        document.body.classList.toggle('role-viewer', Boolean(cloud) && cloudRole === 'viewer');
+      }
+
+      function setSettingsBadge(count) {
+        pendingCount = count;
+        const badge = document.getElementById('settings-nav-badge');
+        if (!badge) return;
+        badge.textContent = count > 9 ? '9+' : String(count);
+        badge.classList.toggle('hidden', !(count > 0 && cloudRole === 'owner'));
+      }
+
+      window.setLoginTab = function (mode) {
+        loginMode = mode === 'up' ? 'up' : 'in';
+        const up = loginMode === 'up';
+        const on = 'rounded-lg bg-white px-3 py-2 text-slate-900 shadow-sm';
+        const off = 'rounded-lg px-3 py-2 text-slate-500';
+        const tabIn = document.getElementById('login-tab-in');
+        const tabUp = document.getElementById('login-tab-up');
+        tabIn.className = up ? off : on;
+        tabUp.className = up ? on : off;
+        tabIn.setAttribute('aria-selected', String(!up));
+        tabUp.setAttribute('aria-selected', String(up));
+        document.getElementById('studio-login-title').textContent = up ? 'Đăng ký tài khoản Codi Studio' : 'Đăng nhập Codi Studio';
+        document.getElementById('studio-login-hint').textContent = up
+          ? 'Tạo tài khoản bằng email và mật khẩu. Sau khi đăng ký, chủ shop cần duyệt thì bạn mới vào được.'
+          : 'Đăng nhập bằng email và mật khẩu của bạn.';
+        document.getElementById('studio-login-submit').textContent = up ? 'Đăng ký' : 'Đăng nhập';
+        document.getElementById('studio-password').autocomplete = up ? 'new-password' : 'current-password';
+        document.getElementById('studio-login-link').classList.toggle('hidden', up);
+        document.getElementById('studio-login-status').textContent = '';
+      };
+
+      function showPending(result) {
+        const rejected = result.status === 'rejected';
+        document.getElementById('studio-pending-title').textContent = rejected ? 'Yêu cầu chưa được chấp nhận' : 'Đang chờ chủ shop duyệt';
+        document.getElementById('studio-pending-text').textContent = rejected
+          ? 'Chủ shop đã từ chối yêu cầu của tài khoản này. Nếu bạn nghĩ đây là nhầm lẫn, hãy liên hệ chủ shop.'
+          : 'Tài khoản đã đăng ký. Khi chủ shop duyệt và chọn quyền cho bạn, bấm Kiểm tra lại để vào Studio.';
+        document.getElementById('studio-pending-email').textContent = result.email || '';
+        document.getElementById('studio-pending-check').classList.toggle('hidden', rejected);
+        const dialog = document.getElementById('studio-pending');
+        if (!dialog.open) dialog.showModal();
+      }
+
+      window.recheckStudioAccess = async function () {
+        const status = document.getElementById('studio-pending-status');
+        status.textContent = '';
         try {
-          if (!await cloud.session()) return;
-          cloudRole = 'viewer';
-          await pullCloud();
-          document.getElementById('studio-cloud-controls').classList.remove('hidden');
-          document.getElementById('studio-legacy-endpoint').classList.add('hidden');
-          login.close();
+          await enterStudio();
+          if (document.getElementById('studio-pending').open) status.textContent = 'Chủ shop chưa duyệt. Thử lại sau nhé.';
+        } catch (error) { status.textContent = error.message; }
+      };
+
+      // One place decides what a logged-in person sees: members go in, everyone else waits.
+      async function enterStudio() {
+        const user = await cloud.user();
+        let access;
+        try { access = await cloud.access(); }
+        catch (error) {
+          // Migration not installed yet: let studio-api decide (it still checks membership itself).
+          if (error.code !== 'MISSING') throw error;
+          access = { status: 'member', role: 'viewer' };
+        }
+        const pending = document.getElementById('studio-pending');
+        if (access.status !== 'member') {
+          document.getElementById('studio-login').close();
+          showPending({ ...access, email: user?.email || '' });
+          return false;
+        }
+        pending.close();
+        document.getElementById('studio-login').close();
+        cloudRole = access.role;
+        await pullCloud();
+        applyRoleUi();
+        document.getElementById('studio-cloud-controls').classList.remove('hidden');
+        document.getElementById('studio-legacy-endpoint').classList.add('hidden');
+        document.getElementById('studio-account').classList.remove('hidden');
+        document.getElementById('studio-account-info').textContent =
+          (user?.email || '') + ' - quyền: ' + (ROLE_LABELS[cloudRole] || cloudRole);
+        document.getElementById('studio-members').classList.toggle('hidden', cloudRole !== 'owner');
+        if (cloudRole === 'owner') loadStudioMembers().catch(error => syncStatus(error.message));
+        if (!cloudStarted) {
+          cloudStarted = true;
           refreshTimer = setInterval(() => {
             if (activeTab === 'schedule' || activeTab === 'drafts') {
               pullCloud().catch(error => syncStatus(error.message));
             }
+            if (cloudRole === 'owner') loadStudioMembers().catch(() => {});
           }, 30000);
           window.addEventListener('pagehide', () => clearInterval(refreshTimer), { once: true });
           window.addEventListener('beforeunload', event => {
@@ -982,7 +1202,119 @@ window.CODI_CLOUD = {
             event.preventDefault();
             event.returnValue = '';
           });
+        }
+        return true;
+      }
+
+      async function loadStudioMembers() {
+        if (!cloud || cloudRole !== 'owner') return;
+        const status = document.getElementById('studio-members-status');
+        try {
+          const [queue, members] = await Promise.all([cloud.listAccess(), cloud.listMembers()]);
+          status.textContent = '';
+          renderMembers(queue || [], members || []);
         } catch (error) { status.textContent = error.message; }
+      }
+      window.loadStudioMembers = loadStudioMembers;
+
+      function roleSelect(id, current, withDefault) {
+        return `<select id="${id}" aria-label="Quyền" class="rounded-lg border px-2 py-1.5 text-xs">${
+          ['viewer', 'editor', 'owner'].map(role =>
+            `<option value="${role}"${role === (current || withDefault) ? ' selected' : ''}>${ROLE_LABELS[role]}</option>`).join('')}</select>`;
+      }
+
+      function renderMembers(queue, members) {
+        setSettingsBadge(queue.length);
+        document.getElementById('studio-pending-count').textContent = queue.length ? `(${queue.length})` : '';
+        document.getElementById('studio-pending-list').innerHTML = queue.length ? queue.map(item => `
+          <div class="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-2">
+            <div class="break-all text-xs font-bold text-slate-800">${escapeHtml(item.email || 'Không rõ email')}</div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${roleSelect('pending-role-' + escapeHtml(item.user_id), null, 'viewer')}
+              <button type="button" onclick="decideMember('${escapeHtml(item.user_id)}','approve')" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Duyệt</button>
+              <button type="button" onclick="decideMember('${escapeHtml(item.user_id)}','reject')" class="rounded-lg border px-3 py-1.5 text-xs font-bold text-rose-600">Từ chối</button>
+            </div>
+          </div>`).join('') : '<p class="text-xs text-slate-500">Không có yêu cầu nào đang chờ.</p>';
+        document.getElementById('studio-member-list').innerHTML = members.map(item => `
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2">
+            <div class="min-w-0 break-all text-xs font-semibold text-slate-800">${escapeHtml(item.email || 'Không rõ email')}</div>
+            <div class="flex items-center gap-2">
+              ${roleSelect('member-role-' + escapeHtml(item.user_id), item.role)}
+              <button type="button" onclick="changeMemberRole('${escapeHtml(item.user_id)}')" class="rounded-lg border px-2 py-1.5 text-xs font-bold">Đổi quyền</button>
+              <button type="button" onclick="removeMemberFromStudio('${escapeHtml(item.user_id)}')" class="rounded-lg border px-2 py-1.5 text-xs font-bold text-rose-600">Xóa</button>
+            </div>
+          </div>`).join('');
+      }
+
+      async function memberAction(work, done) {
+        try {
+          await work();
+          showToast(done);
+        } catch (error) { showToast(error.message, 'error'); }
+        await loadStudioMembers();
+      }
+
+      window.decideMember = function (uid, decision) {
+        const role = document.getElementById('pending-role-' + uid)?.value;
+        return memberAction(() => cloud.decideAccess(uid, decision, decision === 'approve' ? role : null),
+          decision === 'approve' ? 'Đã duyệt thành viên.' : 'Đã từ chối yêu cầu.');
+      };
+
+      window.changeMemberRole = function (uid) {
+        const role = document.getElementById('member-role-' + uid).value;
+        return memberAction(() => cloud.setMemberRole(uid, role), 'Đã đổi quyền.');
+      };
+
+      window.removeMemberFromStudio = function (uid) {
+        if (!window.confirm('Xóa người này khỏi shop? Họ sẽ không vào được Studio nữa.')) return;
+        return memberAction(() => cloud.removeMember(uid), 'Đã xóa thành viên.');
+      };
+
+      async function startCloud() {
+        if (!cloud) return;
+        const login = document.getElementById('studio-login');
+        const status = document.getElementById('studio-login-status');
+        login.addEventListener('cancel', event => event.preventDefault());
+        document.getElementById('studio-pending').addEventListener('cancel', event => event.preventDefault());
+        document.getElementById('studio-login-form').addEventListener('submit', async event => {
+          event.preventDefault();
+          const submit = document.getElementById('studio-login-submit');
+          const email = document.getElementById('studio-email').value.trim();
+          const password = document.getElementById('studio-password').value;
+          submit.disabled = true;
+          status.textContent = '';
+          try {
+            if (loginMode === 'up') await cloud.signUp(email, password);
+            else await cloud.signInPassword(email, password);
+            await enterStudio();
+          } catch (error) { status.textContent = error.message; }
+          finally { submit.disabled = false; }
+        });
+        document.getElementById('studio-login-link').addEventListener('click', async () => {
+          const email = document.getElementById('studio-email').value.trim();
+          if (!email) { status.textContent = 'Nhập email trước, rồi bấm lại.'; return; }
+          try {
+            await cloud.signInLink(email);
+            status.textContent = 'Kiểm tra email để mở link đăng nhập.';
+          } catch (error) { status.textContent = error.message; }
+        });
+        document.getElementById('studio-password-form').addEventListener('submit', async event => {
+          event.preventDefault();
+          const input = document.getElementById('studio-new-password');
+          try {
+            await cloud.setPassword(input.value);
+            input.value = '';
+            showToast('Đã lưu mật khẩu.');
+          } catch (error) { showToast(error.message, 'error'); }
+        });
+        try {
+          if (!await cloud.session()) { login.showModal(); return; }
+          cloudRole = 'viewer';
+          await enterStudio();
+        } catch (error) {
+          if (!document.getElementById('studio-pending').open) login.showModal();
+          status.textContent = error.message;
+        }
       }
       let activeTab = 'vault';
       let activeVaultLine = 'Tất cả';
@@ -1039,6 +1371,17 @@ window.CODI_CLOUD = {
       }
 
       // ==================== HELPERS ====================
+      // The shop's price formula (also used by tests): VND cost = raw (VND) or raw * rate (CNY);
+      // sale price = (cost + markup) rounded to the nearest 1000. Returns null for an unsupported currency
+      // (USD has no rate in the app, so no conversion is invented) or a non-number.
+      function priceQuote(raw, currency, settings) {
+        const amount = Number(raw);
+        if (!Number.isFinite(amount) || (currency !== 'CNY' && currency !== 'VND')) return null;
+        const importVnd = Math.round(currency === 'CNY' ? amount * ((settings && settings.rate) || 3700) : amount);
+        const sellVnd = Math.round((importVnd + ((settings && settings.markup) || 150000)) / 1000) * 1000;
+        return { importVnd, sellVnd };
+      }
+
       function formatVnd(n) {
         return Math.round(Number(n) || 0).toLocaleString('vi-VN') + 'đ';
       }
@@ -1261,7 +1604,7 @@ window.CODI_CLOUD = {
           gridEl.innerHTML = `
             <div class="col-span-2 bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
               <p class="text-xs font-bold text-slate-600">Chưa có món nào trong mục này</p>
-              <button type="button" onclick="openAddProductModal()" class="mt-2 text-xs font-bold text-indigo-600">+ Thêm món ngay</button>
+              <button type="button" data-write onclick="openAddProductModal()" class="mt-2 text-xs font-bold text-indigo-600">+ Thêm món ngay</button>
             </div>
           `;
           return;
@@ -1294,13 +1637,18 @@ window.CODI_CLOUD = {
         renderVault();
       };
 
+      let tempUploaded = null; // { imagePath, image } once the picked file is already in storage
+      let aiVisionBusy = false;
+
       window.openAddProductModal = function () {
         tempUploadedImage = '';
         tempUploadedFile = null;
+        tempUploaded = null;
         document.getElementById('add-product-form').reset();
         document.getElementById('upload-preview-img').classList.add('hidden');
         document.getElementById('upload-placeholder').classList.remove('hidden');
         document.getElementById('suggested-sell-price').textContent = '0đ';
+        resetAiVision();
         document.getElementById('modal-add-product').classList.remove('hidden');
         lucide.createIcons();
       };
@@ -1309,6 +1657,8 @@ window.CODI_CLOUD = {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
         tempUploadedFile = file;
+        tempUploaded = null;
+        resetAiVision();
         const reader = new FileReader();
         reader.onload = function (ev) {
           tempUploadedImage = ev.target.result;
@@ -1323,9 +1673,99 @@ window.CODI_CLOUD = {
       window.updateSuggestedSellPrice = function () {
         const raw = parseFloat(document.getElementById('prod-import-price').value) || 0;
         const cur = document.getElementById('prod-currency').value;
-        const importVnd = cur === 'CNY' ? raw * (state.settings.rate || 3700) : raw;
-        const sellVnd = raw > 0 ? Math.round((importVnd + (state.settings.markup || 150000)) / 1000) * 1000 : 0;
-        document.getElementById('suggested-sell-price').textContent = formatVnd(sellVnd);
+        const quote = raw > 0 ? priceQuote(raw, cur, state.settings) : null;
+        document.getElementById('suggested-sell-price').textContent = formatVnd(quote ? quote.sellVnd : 0);
+      };
+
+      window.resetAiVision = function () {
+        document.getElementById('ai-vision-status').textContent = '';
+        const quote = document.getElementById('ai-vision-quote');
+        quote.classList.add('hidden');
+        quote.innerHTML = '';
+      };
+
+      // Links to a web page (not an image): Claude cannot browse them.
+      function pageLinkProblem(value) {
+        let url;
+        try { url = new URL(value); } catch { return 'Link ảnh không hợp lệ. Hãy dán link bắt đầu bằng https://.'; }
+        if (url.protocol !== 'https:') return 'Link ảnh phải bắt đầu bằng https://.';
+        const isImage = /\.(jpe?g|png|webp|gif)$/i.test(url.pathname);
+        const isShopPage = /(^|\.)(taobao|tmall|1688|jd|pinduoduo|shopee|lazada)\.(com|vn|cn|hk)$/i.test(url.hostname);
+        if (!isImage && isShopPage) {
+          return 'Đây là link trang sản phẩm, AI không mở được trang web. Hãy lưu ảnh về máy rồi chọn ảnh, hoặc dán link trực tiếp tới file ảnh (.jpg, .png, .webp).';
+        }
+        return '';
+      }
+
+      function renderAiQuote(price) {
+        const box = document.getElementById('ai-vision-quote');
+        box.classList.remove('hidden');
+        if (!price || !price.so_tien || !price.tien_te) {
+          box.textContent = 'Không thấy giá trong ảnh nên chưa báo giá. Hãy nhập giá nhập.';
+          return;
+        }
+        const label = { CNY: '¥', VND: 'đ', USD: '$' }[price.tien_te];
+        const seen = price.tien_te === 'VND' ? formatVnd(price.so_tien) : `${label}${price.so_tien}`;
+        const quote = priceQuote(price.so_tien, price.tien_te, state.settings);
+        if (!quote) {
+          box.textContent = `Ảnh ghi giá ${seen} (${price.tien_te}). App chưa có tỷ giá cho đơn vị này nên chưa báo giá. Hãy tự nhập giá nhập.`;
+          return;
+        }
+        box.innerHTML = `Giá đọc trên ảnh: <b>${escapeHtml(seen)}</b><br>Giá nhập quy đổi: <b>${escapeHtml(formatVnd(quote.importVnd))}</b><br>Giá bán gợi ý: <b>${escapeHtml(formatVnd(quote.sellVnd))}</b><br><span class="text-[10px] text-slate-500">Theo tỷ giá và lãi trong Cài đặt. Bạn có thể sửa trước khi lưu.</span>`;
+        const input = document.getElementById('prod-import-price');
+        if (!input.value) {
+          input.value = price.so_tien;
+          document.getElementById('prod-currency').value = price.tien_te;
+          updateSuggestedSellPrice();
+        }
+      }
+
+      window.runAiVision = async function () {
+        if (aiVisionBusy) return;
+        const status = document.getElementById('ai-vision-status');
+        const button = document.getElementById('btn-ai-vision');
+        resetAiVision();
+        if (!cloud) { status.textContent = 'AI xem ảnh cần đăng nhập Codi Studio.'; return; }
+        const url = document.getElementById('prod-image-url').value.trim();
+        if (!tempUploadedFile && !url) { status.textContent = 'Chọn ảnh từ máy hoặc dán link ảnh trước.'; return; }
+        if (!tempUploadedFile) {
+          const problem = pageLinkProblem(url);
+          if (problem) { status.textContent = problem; return; }
+        }
+        aiVisionBusy = true;
+        button.disabled = true;
+        status.textContent = 'AI đang xem ảnh, chờ vài giây...';
+        try {
+          const fields = {};
+          if (tempUploadedFile) {
+            if (!tempUploaded) tempUploaded = await cloud.uploadImage(tempUploadedFile);
+            fields.image_path = tempUploaded.imagePath;
+          } else {
+            fields.image_url = url;
+          }
+          const { analysis } = await cloud.request('analyze_image', fields);
+          if (!analysis) throw new Error('AI chưa đọc được ảnh này. Thử ảnh rõ hơn.');
+          const name = document.getElementById('prod-name');
+          if (!name.value.trim() && analysis.ten_mon) name.value = analysis.ten_mon;
+          const line = document.getElementById('prod-line');
+          if (line.value === 'Chưa phân loại' && analysis.tuyen_do) line.value = analysis.tuyen_do;
+          const notes = document.getElementById('prod-notes');
+          if (!notes.value.trim()) {
+            notes.value = [
+              analysis.mau && `Màu: ${analysis.mau}`,
+              analysis.chat_lieu && `Chất liệu: ${analysis.chat_lieu}`,
+              analysis.kieu_dang && `Kiểu dáng: ${analysis.kieu_dang}`,
+              analysis.mo_ta_ngan
+            ].filter(Boolean).join('\n');
+          }
+          renderAiQuote(analysis.gia_tren_anh);
+          status.textContent = 'AI đã điền thông tin. Kiểm tra và sửa nếu cần, rồi bấm Lưu vào Kho đồ.';
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          aiVisionBusy = false;
+          button.disabled = false;
+        }
       };
 
       window.handleAddProduct = async function (e) {
@@ -1335,9 +1775,9 @@ window.CODI_CLOUD = {
         const rawPrice = parseFloat(document.getElementById('prod-import-price').value) || 0;
         const cur = document.getElementById('prod-currency').value;
         const line = document.getElementById('prod-line').value;
+        const notes = document.getElementById('prod-notes').value.trim().slice(0, 600);
 
-        const importVnd = Math.round(cur === 'CNY' ? rawPrice * (state.settings.rate || 3700) : rawPrice);
-        const sellVnd = Math.round((importVnd + (state.settings.markup || 150000)) / 1000) * 1000;
+        const { importVnd, sellVnd } = priceQuote(rawPrice, cur, state.settings);
         const source = link ? (link.includes('1688') ? '1688' : 'Taobao') : 'Tự chụp';
 
         const fallbackTypes = ['shirt', 'jacket', 'pants', 'hoodie', 'polo', 'bag'];
@@ -1353,8 +1793,11 @@ window.CODI_CLOUD = {
           sellVnd,
           image: tempUploadedImage || makeGarmentSvg(randType, '#EEF2FF', '#E0E7FF', '#4F46E5')
         };
+        if (notes) newProduct.notes = notes;
 
-        if (cloud && tempUploadedFile) {
+        if (cloud && tempUploaded) {
+          Object.assign(newProduct, tempUploaded);
+        } else if (cloud && tempUploadedFile) {
           const submit = e.currentTarget.querySelector('button[type="submit"]');
           if (submit) submit.disabled = true;
           try { Object.assign(newProduct, await cloud.uploadImage(tempUploadedFile)); }
@@ -1374,6 +1817,11 @@ window.CODI_CLOUD = {
         document.getElementById('detail-line-badge').textContent = p.line;
         document.getElementById('detail-source-tag').textContent = p.source;
         document.getElementById('detail-name').textContent = p.name;
+        document.getElementById('detail-notes').textContent = p.notes || '';
+        document.getElementById('btn-compose-product').onclick = function () {
+          closeModal('modal-product-detail');
+          runAiWeeklyGenerator({ productId: id });
+        };
         document.getElementById('detail-import').textContent = formatVnd(p.importVnd);
         document.getElementById('detail-sell').textContent = formatVnd(p.sellVnd);
         document.getElementById('detail-img-wrap').innerHTML = `<img src="${escapeHtml(safeImageSrc(p.image))}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" />`;
@@ -1391,8 +1839,11 @@ window.CODI_CLOUD = {
       };
 
       // ==================== AI WEEKLY GENERATOR ====================
-      window.runAiWeeklyGenerator = async function () {
-        if (state.products.length === 0) {
+      // `options.productId` writes drafts for that one product ("Soạn bài từ món này").
+      window.runAiWeeklyGenerator = async function (options) {
+        const only = options && typeof options.productId === 'string' ? options.productId : '';
+        const pool = only ? state.products.filter((p) => p.id === only) : state.products;
+        if (pool.length === 0) {
           showToast('Hãy thêm ít nhất 1 món vào Kho đồ trước nhé!', 'error');
           return;
         }
@@ -1406,7 +1857,7 @@ window.CODI_CLOUD = {
         const hasWebhook = Boolean(cloud || state.settings.webhookUrl?.trim());
 
         if (hasWebhook) {
-          stepTxt.textContent = 'Đang gửi Kho đồ & DNA Shop sang n8n AI...';
+          stepTxt.textContent = cloud ? 'Đang gửi món & DNA Shop cho Claude (có thể mất tới 1-2 phút)...' : 'Đang gửi Kho đồ & DNA Shop sang n8n AI...';
           bar.style.width = '35%';
 
           try {
@@ -1418,13 +1869,16 @@ window.CODI_CLOUD = {
                 tone: state.settings.tone
               },
               cta: state.settings.cta,
-              products: state.products.map((p) => ({
+              products: pool.map((p) => ({
                 id: p.id,
                 name: p.name,
                 price: p.sellVnd,
                 category: p.line,
-                link: p.link || ''
-              }))
+                link: p.link || '',
+                ...(p.notes ? { details: p.notes } : {})
+              })),
+              // One product: 3 drafts in different voices to choose from.
+              ...(only ? { max_posts: 3 } : {})
             };
 
             const data = await callN8nWebhook(payload);
@@ -1433,15 +1887,17 @@ window.CODI_CLOUD = {
 
             const rawPosts = Array.isArray(data) ? data : (Array.isArray(data.posts) ? data.posts : []);
             if (rawPosts.length === 0) {
-              throw new Error('n8n không trả về danh sách bài viết hợp lệ.');
+              throw new Error(cloud ? 'Claude không trả về bài viết nào dùng được.' : 'n8n không trả về danh sách bài viết hợp lệ.');
             }
 
             const newDrafts = rawPosts.map((item, idx) => {
-              const matchedProd = state.products.find((p) =>
+              const matchedProd = pool.find((p) =>
                 item.tuyen_do && p.line && p.line.toLowerCase().includes(String(item.tuyen_do).toLowerCase())
-              ) || state.products[idx % state.products.length];
+              ) || pool[idx % pool.length];
 
-              const suggestedTime = futureScheduleText(item.suggested_time);
+              // No time suggested: pick an evening slot on a different day for each draft, so "Duyệt lên lịch" works at once.
+              const suggestedTime = futureScheduleText(item.suggested_time)
+                || formatDefaultScheduledTime([2, 4, 6, 1, 3][idx % 5], '20:00');
               const channels = Array.isArray(item.channels) ? item.channels.filter((channel) => POST_CHANNELS.includes(channel)) : [];
 
               return {
@@ -1453,7 +1909,7 @@ window.CODI_CLOUD = {
                 channels: channels.length ? [...new Set(channels)] : ['IG', 'Threads'],
                 productIds: matchedProd ? [matchedProd.id] : [],
                 toneIndex: 0,
-                caption: item.caption || ''
+                caption: typeof item.caption === 'string' ? item.caption : ''
               };
             });
 
@@ -1463,13 +1919,13 @@ window.CODI_CLOUD = {
             bar.style.width = '100%';
             setTimeout(() => {
               modal.classList.add('hidden');
-              showToast(`n8n AI đã tạo xong ${newDrafts.length} bài viết mới!`, 'ai');
+              showToast(`${cloud ? 'Claude' : 'n8n AI'} đã tạo xong ${newDrafts.length} bài viết mới!`, 'ai');
               switchTab('drafts');
             }, 250);
             return;
           } catch (err) {
             modal.classList.add('hidden');
-            showToast(`Lỗi gọi n8n (${err.message}). Kiểm tra workflow đã Publish & khoá Claude đã cấu hình chưa.`, 'error');
+            showToast(cloud ? `Chưa tạo được bài: ${err.message}` : `Lỗi gọi n8n (${err.message}). Kiểm tra workflow đã Publish & khoá Claude đã cấu hình chưa.`, 'error');
             return;
           }
         }
@@ -1670,7 +2126,7 @@ window.CODI_CLOUD = {
           const channelPills = POST_CHANNELS.map((ch) => {
             const on = d.channels.includes(ch);
             return `
-              <button type="button" onclick="toggleDraftChannel('${d.id}', '${ch}')" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold border transition ${
+              <button type="button" data-write onclick="toggleDraftChannel('${d.id}', '${ch}')" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold border transition ${
                 on
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-slate-50 text-slate-400 border-slate-200'
@@ -1710,14 +2166,14 @@ window.CODI_CLOUD = {
 
               <!-- Action Buttons -->
               <div class="flex items-center gap-2 pt-0.5">
-                <button type="button" id="btn-rewrite-${d.id}" onclick="cycleDraftTone('${d.id}')" class="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-1 transition active:scale-95">
+                <button type="button" data-write id="btn-rewrite-${d.id}" onclick="cycleDraftTone('${d.id}')" class="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-1 transition active:scale-95">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                   Đổi giọng
                 </button>
-                <button type="button" onclick="discardDraft('${d.id}')" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition active:scale-95">
+                <button type="button" data-write onclick="discardDraft('${d.id}')" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition active:scale-95">
                   Bỏ qua
                 </button>
-                <button type="button" id="btn-approve-${d.id}" onclick="approveDraft('${d.id}')" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs flex items-center justify-center gap-1.5 transition active:scale-95">
+                <button type="button" data-write id="btn-approve-${d.id}" onclick="approveDraft('${d.id}')" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs flex items-center justify-center gap-1.5 transition active:scale-95">
                   <i data-lucide="check" class="w-4 h-4"></i>
                   Duyệt lên lịch
                 </button>
@@ -1806,7 +2262,7 @@ window.CODI_CLOUD = {
             }
           } catch (err) {
             renderDrafts();
-            showToast(`Lỗi đổi giọng qua n8n (${err.message}).`, 'error');
+            showToast(cloud ? `Chưa đổi được giọng: ${err.message}` : `Lỗi đổi giọng qua n8n (${err.message}).`, 'error');
           }
           return;
         }
@@ -1880,11 +2336,11 @@ window.CODI_CLOUD = {
               scheduled_time: scheduledTime
             });
             if (result?.status !== 'ok' || !result.message) {
-              throw new Error('n8n chưa xác nhận đã lưu lịch');
+              throw new Error(cloud ? 'Máy chủ chưa xác nhận đã lưu lịch' : 'n8n chưa xác nhận đã lưu lịch');
             }
           } catch (err) {
             renderDrafts();
-            showToast(`Lỗi lưu lịch sang n8n (${err.message}).`, 'error');
+            showToast(cloud ? `Chưa lưu được lịch: ${err.message}` : `Lỗi lưu lịch sang n8n (${err.message}).`, 'error');
             return;
           }
         }

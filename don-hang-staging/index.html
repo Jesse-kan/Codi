@@ -168,6 +168,7 @@
       </label>
       <button class="btn btn-primary" id="login-submit">Gửi link đăng nhập</button>
       <p id="login-status" role="status" class="small"></p>
+      <p class="small">Dùng mật khẩu hoặc chưa có tài khoản? <a href="../studio-staging/">Đăng nhập hoặc đăng ký ở trang Studio</a>, rồi quay lại đây.</p>
     </form>
   </dialog>
 
@@ -309,7 +310,7 @@
       if (S.workspaces.length === 0) {
         clearActiveShop();
         setMode('empty'); setShopName('Codi Đơn hàng');
-        showHero('Tài khoản chưa thuộc shop nào', 'Nhờ chủ shop mời email này vào shop qua Codi Studio, rồi đăng nhập lại.');
+        showHero('Tài khoản chưa thuộc shop nào', 'Chỉ tài khoản Quản trị mới xem được Đơn hàng. Đăng ký ở trang Studio, nhờ chủ shop duyệt và cấp quyền Quản trị trong Cài đặt, rồi đăng nhập lại.');
         return;
       }
       const ws = await api.activeWorkspace();

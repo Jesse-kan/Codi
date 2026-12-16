@@ -62,6 +62,8 @@ const MESSAGES = {
   SETTLEMENT_EXISTS: 'Đơn đã có khoản thanh toán cuối.',
   INVALID_AMOUNT: 'Số tiền không hợp lệ.',
   INVALID_STEP: 'Bước theo dõi không hợp lệ.',
+  INVALID_LEAD_DAYS: 'Số ngày dự kiến phải từ 1 đến 120.',
+  INVALID_ORDERED_AT: 'Ngày đặt hàng không hợp lệ hoặc ở tương lai.',
   INVALID_DEPOSIT_PCT: 'Tỷ lệ cọc phải từ 50% đến 100%.',
   INVALID_IMAGE_PATH: 'Đường dẫn ảnh không hợp lệ.',
   INVALID_PAYLOAD: 'Dữ liệu gửi lên không hợp lệ.',
@@ -118,7 +120,7 @@ function searchPattern(q) {
   return clean ? `*${clean}*` : '';
 }
 
-const ORDER_COLUMNS = 'id,workspace_id,order_code,customer_name,customer_phone,eta,notes,policy,currency,exchange_rate,rate_locked,sale_price,profit,deposit_pct,vn_ship,status,tracking_step,customer_token,version,updated_by,created_at,updated_at';
+const ORDER_COLUMNS = 'id,workspace_id,order_code,customer_name,customer_phone,eta,notes,policy,currency,exchange_rate,rate_locked,sale_price,profit,deposit_pct,vn_ship,status,tracking_step,customer_token,version,updated_by,created_at,updated_at,ordered_at,lead_days,due_date';
 const ITEM_COLUMNS = 'id,position,name,variant,qty,unit_price,ship_fee,fee_type,fee_val,subtotal_vnd,image_path';
 const TRACKING_COLUMNS = 'id,leg,code,carrier,note';
 const PAYMENT_COLUMNS = 'id,kind,amount,confirmed_by,confirmed_at';
@@ -258,6 +260,14 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
       activity,
       last_activity: activity[0] ?? null,
     };
+  }
+
+  // "Cần check": open orders not at the warehouse yet that are overdue or due within 2 days.
+  // The rule lives in SQL (orders_to_check), so the app and the Telegram reminder (phase 2) agree.
+  async function listOrdersToCheck() {
+    const w = await requireWorkspace();
+    const data = await rpc('orders_to_check', { p_workspace: w.id });
+    return { today: data?.today ?? null, items: Array.isArray(data?.items) ? data.items : [], noDeadline: Number(data?.no_deadline) || 0 };
   }
 
   async function countRows(builder) {
@@ -429,7 +439,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
 
   return {
     signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
-    listOrders, getOrder, todayCounts, subscribe, telegramTest,
+    listOrders, getOrder, todayCounts, listOrdersToCheck, subscribe, telegramTest,
     listOpenReports, getSettings, getFxData, latestActivity,
     saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
     rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
@@ -442,7 +452,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
 const defaultApi = createOrdersApi();
 export const {
   signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
-  listOrders, getOrder, todayCounts, subscribe, telegramTest,
+  listOrders, getOrder, todayCounts, listOrdersToCheck, subscribe, telegramTest,
   listOpenReports, getSettings, getFxData, latestActivity,
   saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
   rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,

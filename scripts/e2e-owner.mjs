@@ -46,6 +46,7 @@ export const listOrders = async (f = {}) => { log('listOrders', f);
   return S().orders.filter((o) => (!f.status || o.status === f.status) && (!q || (o.order_code + ' ' + o.customer_name + ' ' + (o.customer_phone||'')).toLowerCase().includes(q))); };
 export const latestActivity = async (ids) => Object.fromEntries(ids.filter((i) => S().activity[i]).map((i) => [i, S().activity[i]]));
 export const todayCounts = async () => S().counts;
+export const listOrdersToCheck = async () => S().toCheck ?? { today: '2026-12-16', items: [], noDeadline: 0 };
 export const listOpenReports = async () => S().reports.filter((r) => !S().dismissed?.includes(r.id));
 export const getSettings = async () => S().settings;
 export const getFxData = async () => S().fx;

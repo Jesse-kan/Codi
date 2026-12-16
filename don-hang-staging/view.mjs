@@ -66,13 +66,60 @@ export function parseRateInput(s) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** "2026-12-25" -> "25/12" (no Date object: a date-only string must not shift with the time zone). */
+export function formatDueShort(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d ?? ''));
+  return m ? `${m[3]}/${m[2]}` : '';
+}
+
+/** Whole days from `today` to `due` (both YYYY-MM-DD, positive = still to come); null when either is missing. */
+export function daysBetween(today, due) {
+  const t = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(today ?? '')), d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(due ?? ''));
+  if (!t || !d) return null;
+  return Math.round((Date.UTC(+d[1], +d[2] - 1, +d[3]) - Date.UTC(+t[1], +t[2] - 1, +t[3])) / 86400000);
+}
+
+/** Today in Vietnam as YYYY-MM-DD, whatever the device time zone is. */
+export function todayVn(now = new Date()) {
+  return new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+}
+
+/**
+ * Deadline line of an order card. Only open orders that have not reached the warehouse get one:
+ * { text, tone: 'late' | 'soon' | 'ok' | 'none' } or null when nothing should be shown.
+ */
+export function deadlineInfo(o, today = todayVn()) {
+  if (!o || (o.status !== 'pending' && o.status !== 'deposited') || (o.tracking_step ?? 0) >= 4) return null;
+  if (!o.due_date) return { text: 'Chưa đặt hạn', tone: 'none' };
+  const left = daysBetween(today, o.due_date);
+  if (left === null) return null;
+  const when = formatDueShort(o.due_date);
+  if (left < 0) return { text: `Dự kiến ${when} · trễ ${-left} ngày`, tone: 'late' };
+  if (left === 0) return { text: `Dự kiến ${when} · đến hạn hôm nay`, tone: 'soon' };
+  return { text: `Dự kiến ${when} · còn ${left} ngày`, tone: left <= 2 ? 'soon' : 'ok' };
+}
+
+/** One row of the home "Cần check" list (data from the orders_to_check RPC). */
+export function checkRowHtml(it) {
+  const late = it.state === 'overdue';
+  const text = late ? `Trễ ${it.days_late} ngày (hạn ${formatDueShort(it.due_date)})`
+    : it.days_left === 0 ? `Đến hạn hôm nay (${formatDueShort(it.due_date)})` : `Còn ${it.days_left} ngày (hạn ${formatDueShort(it.due_date)})`;
+  return `<a class="card order-card check-${late ? 'late' : 'soon'}" href="#/don/${esc(it.id)}">
+  <div class="row between"><strong class="code">${esc(it.order_code)}</strong><span class="badge badge-${esc(it.status)}">${esc(statusLabel(it.status))}</span></div>
+  <div class="row between"><span class="name">${esc(it.customer_name || 'Khách chưa đặt tên')}</span><span class="due due-${late ? 'late' : 'soon'}">${esc(text)}</span></div>
+  <div class="step"><span>${esc(stepLabel(it.tracking_step))}</span></div>
+</a>`;
+}
+
 export function orderCardHtml(o, now = new Date()) {
   const act = activityLine(o.last_activity, now);
+  const dl = deadlineInfo(o, todayVn(now));
   const step = Number.isInteger(o.tracking_step) ? o.tracking_step : 0;
   return `<a class="card order-card" href="#/don/${esc(o.id)}">
   <div class="row between"><strong class="code">${esc(o.order_code)}</strong><span class="badge badge-${esc(o.status)}">${esc(statusLabel(o.status))}</span></div>
   <div class="row between"><span class="name">${esc(o.customer_name || 'Khách chưa đặt tên')}</span><span class="money">${esc(formatVnd(o.sale_price))}</span></div>
   <div class="step"><span class="dots" aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</span><span>${esc(stepLabel(step))}</span></div>
+  ${dl ? `<div class="due due-${dl.tone}">${esc(dl.text)}</div>` : ''}
   ${act ? `<div class="muted small">${esc(act)}</div>` : ''}
 </a>`;
 }

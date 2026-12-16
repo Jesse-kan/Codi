@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
+import { writeRefusal } from "../_shared/studio_roles.mjs";
 
 const env = (name: string) => Deno.env.get(name) || "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -233,7 +234,8 @@ Deno.serve(async (req) => {
       ]);
       return reply({ ...data(w), role, posts: data(posts) || [], inbox: (data(inbox) || []).map(row => row.draft) });
     }
-    need(role !== "viewer", "Tài khoản này chỉ xem.", 403);
+    const refusal = writeRefusal(role, String(body.action));
+    need(!refusal, refusal as string, 403);
 
     if (body.action === "save") {
       const snapshot = body.state;

@@ -1,7 +1,9 @@
 // Pure logic of the order editor (no DOM, no network): totals, validation, payload and message builders.
 // The form keeps raw input strings so partially typed values survive re-renders.
 import { itemSubtotalVnd, minDeposit, depositFor } from '../shared/money.mjs';
-import { actionLabel, formatWhen, stepLabel, parseRateInput, formatRateInput } from './view.mjs';
+import { actionLabel, formatWhen, stepLabel, parseRateInput, formatRateInput, todayVn, formatDueShort } from './view.mjs';
+
+export const DEFAULT_LEAD_DAYS = 9;
 
 export const LEGS = [
   { leg: 'cn', label: 'Trung Quốc' },
@@ -31,9 +33,10 @@ export function bumpOrderCode(code) {
 
 export const emptyItem = () => ({ name: '', variant: '', qty: '1', unitPrice: '', shipFee: '0', feeType: 'vnd', feeVal: '0', imagePath: null });
 
-export function newOrderForm({ code = '', defaultPct = 50, policy = '', currency = 'CNY', rate = '' } = {}) {
+export function newOrderForm({ code = '', defaultPct = 50, policy = '', currency = 'CNY', rate = '', today = todayVn() } = {}) {
   return {
     orderCode: code, customerName: '', customerPhone: '', eta: '', notes: '', policy: str(policy),
+    orderedAt: today, leadDays: String(DEFAULT_LEAD_DAYS),
     currency, rate: str(rate), depositPct: String(defaultPct ?? 50), items: [emptyItem()], tracking: [],
   };
 }
@@ -42,6 +45,7 @@ export function orderToForm(o) {
   return {
     orderCode: str(o.order_code), customerName: str(o.customer_name), customerPhone: str(o.customer_phone),
     eta: str(o.eta), notes: str(o.notes), policy: str(o.policy), currency: o.currency || 'VND',
+    orderedAt: str(o.ordered_at).slice(0, 10), leadDays: o.lead_days == null ? '' : String(o.lead_days),
     rate: o.exchange_rate > 0 ? formatRateInput(o.exchange_rate) : '', depositPct: String(o.deposit_pct ?? 50),
     items: (o.items ?? []).map((i) => ({
       name: str(i.name), variant: str(i.variant), qty: str(i.qty ?? 1), unitPrice: str(i.unit_price), shipFee: str(i.ship_fee ?? 0),
@@ -73,9 +77,30 @@ export function depositSummary(salePrice, pct) {
   return { min, amount, remaining: salePrice - amount };
 }
 
+/** Expected arrival "YYYY-MM-DD" from the form (ordered date + lead days), or null while either is blank or invalid. */
+export function dueDateOf(f) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(f.orderedAt).trim());
+  const n = str(f.leadDays).trim();
+  if (!m || !/^\d+$/.test(n)) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + Number(n)));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
+/** Preview line under the lead-days field. */
+export function dueHint(f, today = todayVn()) {
+  if (!str(f.leadDays).trim()) return 'Chưa đặt hạn: đơn này sẽ không vào mục "Cần check".';
+  const due = dueDateOf(f);
+  return due ? `Dự kiến về ${formatDueShort(due)}/${due.slice(0, 4)}` : '';
+}
+
 /** First problem as a Vietnamese sentence, or null when the form can be saved. */
 export function validateForm(f, { moneyLocked = false, rateLocked = false } = {}) {
   if (!str(f.orderCode).trim()) return 'Nhập mã đơn.';
+  const od = str(f.orderedAt).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(od) || Number.isNaN(Date.parse(od))) return 'Chọn ngày đặt hàng hợp lệ.';
+  if (od > todayVn()) return 'Ngày đặt hàng không được ở tương lai.';
+  const ld = str(f.leadDays).trim();
+  if (ld && (!/^\d+$/.test(ld) || Number(ld) < 1 || Number(ld) > 120)) return 'Số ngày dự kiến phải từ 1 đến 120 (hoặc để trống nếu chưa biết).';
   if (!moneyLocked) {
     const rate = formRate(f);
     if (!rateLocked && !(rate > 0)) return 'Nhập tỷ giá hợp lệ (ví dụ 3.650 hoặc 0,15).';
@@ -108,6 +133,7 @@ export function buildOrderPayload(f, { id = null, rateLocked = false, moneyLocke
   const p = {
     order_code: str(f.orderCode).trim(), customer_name: nz(f.customerName), customer_phone: nz(f.customerPhone),
     eta: nz(f.eta), notes: nz(f.notes), policy: nz(f.policy),
+    ordered_at: str(f.orderedAt).trim(), lead_days: str(f.leadDays).trim() ? Number(str(f.leadDays).trim()) : null,
     tracking: (f.tracking ?? []).filter((x) => str(x.code).trim())
       .map((x) => ({ leg: x.leg, code: str(x.code).trim(), carrier: nz(x.carrier), note: x.note ?? null })),
   };
@@ -170,6 +196,8 @@ const EDITOR_ERRORS = {
   INVALID_STATE: 'Đơn đã hoàn tất hoặc đã hủy nên không thể thay đổi nữa.',
   RATE_LOCKED: 'Tỷ giá đã khóa sau khi nhận tiền, không đổi được tiền tệ hay tỷ giá.',
   INVALID_IMAGE_PATH: 'Đường dẫn ảnh không hợp lệ, hãy tải lại ảnh.',
+  INVALID_LEAD_DAYS: 'Số ngày dự kiến phải từ 1 đến 120 (hoặc để trống nếu chưa biết).',
+  INVALID_ORDERED_AT: 'Ngày đặt hàng không hợp lệ hoặc ở tương lai.',
   DUPLICATE_ORDER_CODE: 'Mã đơn này đã có. Hãy đổi sang mã khác.',
   VN_SHIP_REQUIRED: 'Cần nhập phí ship nội địa VN (có thể là 0).',
   NOT_FULLY_PAID: 'Đơn chưa thanh toán đủ nên chưa thể hoàn tất.',

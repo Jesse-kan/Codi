@@ -36,6 +36,7 @@
     .topbar { position:sticky; top:0; z-index:20; max-width:480px; margin:0 auto 16px; background:#fff; border-bottom:1px solid var(--line); padding:10px 16px; display:flex; align-items:center; gap:8px; }
     .topbar h1 { font-size:17px; font-weight:800; flex:1 1 auto; min-width:0; }
     .topbar .btn { flex:0 0 auto; }
+    h3.sub-title { font-size:13px; font-weight:700; color:var(--muted); margin:6px 0 0; }
     h2.section { font-size:15px; font-weight:700; margin:20px 0 8px; }
     .stack { display:flex; flex-direction:column; gap:10px; }
 
@@ -60,6 +61,12 @@
     .badge-deposited { background:var(--accent-soft); color:var(--accent-dark); }
     .badge-completed { background:#dcfce7; color:var(--ok); }
     .badge-cancelled { background:#e2e8f0; color:var(--muted); }
+    .due { font-size:12px; font-weight:700; color:var(--muted); }
+    .due-late { color:#b91c1c; }
+    .due-soon { color:#b45309; }
+    .due-none { font-weight:600; }
+    .order-card.check-late { border-left:4px solid #dc2626; }
+    .order-card.check-soon { border-left:4px solid #f59e0b; }
     .step { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
     .dots { display:inline-flex; gap:3px; flex:0 0 auto; }
     .dots i { width:14px; height:6px; border-radius:3px; background:var(--line); }
@@ -224,7 +231,7 @@
   <script type="module">
     import * as api from './orders-api.mjs';
     import {
-      esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, parseRateInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage,
+      esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, parseRateInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage, checkRowHtml,
     } from './view.mjs';
     import { BANK_BINS } from '../shared/money.mjs';
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
@@ -234,7 +241,7 @@
     } from '../shared/legacy.mjs';
     import {
       LEGS, bumpOrderCode, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
-      buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText,
+      buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText, dueHint,
     } from './editor.mjs';
 
     const { ConflictError, FloorError, SettlementError } = api;
@@ -479,8 +486,17 @@
             <label class="field">Mã đơn<input class="input" data-f="orderCode" value="${FIELD_ATTR(f.orderCode)}" autocomplete="off"${d} /></label>
             <label class="field">Tên khách hàng<input class="input" data-f="customerName" value="${FIELD_ATTR(f.customerName)}" placeholder="VD: Chị Lan" autocomplete="off"${d} /></label>
             <label class="field">SĐT / Zalo (tùy chọn)<input class="input" inputmode="tel" data-f="customerPhone" value="${FIELD_ATTR(f.customerPhone)}" autocomplete="off"${d} /></label>
-            <label class="field">Dự kiến giao / hoàn thành<input class="input" data-f="eta" value="${FIELD_ATTR(f.eta)}" placeholder="VD: Dự kiến 7–10 ngày" autocomplete="off"${d} /></label>
+            <label class="field">Ghi chú giao hàng (tùy chọn)<input class="input" data-f="eta" value="${FIELD_ATTR(f.eta)}" placeholder="VD: Khách muốn nhận trước Tết" autocomplete="off"${d} /></label>
             <label class="field">Ghi chú nội bộ<input class="input" data-f="notes" value="${FIELD_ATTR(f.notes)}" autocomplete="off"${d} /></label>
+          </section>
+
+          <section class="card" aria-label="Ngày đặt và hạn về">
+            <h2 class="sec-title">Ngày đặt và hạn về</h2>
+            <div class="grid2">
+              <label class="field">Ngày đặt hàng<input class="input" type="date" data-f="orderedAt" value="${FIELD_ATTR(f.orderedAt)}"${d} /></label>
+              <label class="field">Số ngày dự kiến<input class="input" inputmode="numeric" data-f="leadDays" value="${FIELD_ATTR(f.leadDays)}" placeholder="VD: 9" autocomplete="off"${d} /></label>
+            </div>
+            <p class="small muted" id="ed-due-hint" aria-live="polite"></p>
           </section>
 
           <section class="card" aria-label="Tiền tệ và tỷ giá">
@@ -536,6 +552,7 @@
     }
     function updateDerived() {
       const f = E.form;
+      const dh = $('ed-due-hint'); if (dh) dh.textContent = dueHint(f);
       const rate = formRate(f);
       const t = computeTotals(f.items, rate > 0 ? rate : 0);
       const pct = Number(f.depositPct);
@@ -800,9 +817,21 @@
       try { acts = await api.latestActivity(orders.map((o) => o.id)); } catch { /* activity line is optional */ }
       return orders.map((o) => ({ ...o, last_activity: acts[o.id] ?? o.last_activity ?? null }));
     }
+    function checkSectionHtml(c) {
+      const late = c.items.filter((x) => x.state === 'overdue'), soon = c.items.filter((x) => x.state !== 'overdue');
+      const group = (title, rows) => rows.length ? `<h3 class="sub-title">${esc(title)} (${rows.length})</h3><div class="stack">${rows.map(checkRowHtml).join('')}</div>` : '';
+      return `<h2 class="section">Cần check</h2>
+        <section class="stack" id="to-check">
+          ${c.items.length ? group('Quá hạn', late) + group('Sắp đến hạn (trong 2 ngày)', soon) : '<p class="empty card">Chưa có đơn nào quá hạn hoặc sắp đến hạn.</p>'}
+          ${c.noDeadline > 0 ? `<p class="muted small">${esc(c.noDeadline)} đơn chưa đặt hạn. Mở đơn và nhập số ngày dự kiến để đơn vào mục này.</p>` : ''}
+        </section>`;
+    }
     async function renderHome(tk) {
       screen.innerHTML = '<p class="empty">Đang tải...</p>';
-      const [counts, reports, orders] = await Promise.all([api.todayCounts(), api.listOpenReports(), api.listOrders()]);
+      const [counts, reports, orders, check] = await Promise.all([
+        api.todayCounts(), api.listOpenReports(), api.listOrders(),
+        api.listOrdersToCheck().catch(() => null), // a missing list must not hide the rest of the home screen
+      ]);
       const recent = await withActivity(orders.slice(0, 8));
       if (tk !== S.nav) return;
       S.reports = reports;
@@ -813,6 +842,7 @@
           ${tile(counts.toOrder, 'Cần đặt hàng', false)}
           ${tile(counts.postsPending, 'Bài chờ duyệt', false)}
         </section>
+        ${check ? checkSectionHtml(check) : ''}
         <h2 class="section">Xác nhận tiền vào</h2>
         <section class="stack" id="reports">${reports.length ? reports.map(reportCardHtml).join('') : '<p class="empty card">Không có khoản nào đang chờ xác nhận.</p>'}</section>
         <h2 class="section">Đơn gần đây</h2>

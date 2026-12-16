@@ -141,8 +141,11 @@ test('studio-api wires analyze_image: path through imagePath, url through imageU
   const fn = api.slice(api.indexOf('async function analyzeImage'), api.indexOf('async function analyzeImage') + 1400);
   assert.match(fn, /signedImage\(imagePath\(body\.image_path, workspace\), 300\)/);
   assert.match(fn, /imageUrl\(body\.image_url\)/);
-  assert.match(fn, /type: "image", source: \{ type: "url", url \}/);
+  // the Claude block shape moved to _shared/studio_provider.mjs (claudeRequest); here the image is handed over as a link
+  assert.match(fn, /type: "image_url", url/);
+  const provider = readFileSync(new URL('../supabase/functions/_shared/studio_provider.mjs', import.meta.url), 'utf8');
+  assert.match(provider, /type: "image", source: \{ type: "url", url: part\.url \}/);
   assert.doesNotMatch(fn, /fetch\(/, 'the server must not fetch the client-supplied URL itself');
   assert.match(api, /body\.action === "analyze_image"/);
-  assert.match(api, /Chưa cấu hình Claude cho Studio/);
+  assert.match(provider, /Chưa cấu hình Claude cho Studio/);
 });

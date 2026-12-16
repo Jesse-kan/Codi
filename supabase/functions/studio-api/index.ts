@@ -1,9 +1,14 @@
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { writeRefusal } from "../_shared/studio_roles.mjs";
 import {
-  ANALYZE_SYSTEM, claudeFailure, cleanAnalysis, cleanPosts, cleanProducts, generateInstructions,
+  ANALYZE_SYSTEM, cleanAnalysis, cleanPosts, cleanProducts, generateInstructions,
   imageUrl, parseModelJson,
 } from "../_shared/studio_ai.mjs";
+import {
+  DEFAULT_PROVIDER, aiReadiness, checkImageHeaders, imagePlan, isOwnStorageUrl, missingKeyFailure, modelFor,
+  networkFailure, normalizeProvider, parseProviderResponse, providerFailure, providerLabel, providerRequest,
+  readBodyLimited, resolveProvider, toBase64,
+} from "../_shared/studio_provider.mjs";
 
 const env = (name: string) => Deno.env.get(name) || "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -161,72 +166,117 @@ async function writer(req: Request, workspace: string) {
   return membership.role;
 }
 
-// One Anthropic call. Turns every failure (network, timeout, HTTP error) into a Vietnamese InputError.
-async function claude(system: string, content: unknown, maxTokens: number, timeoutMs: number) {
-  need(env("STUDIO_ANTHROPIC_KEY"), "Chưa cấu hình Claude cho Studio.", 503);
+// One model call, for either provider. The request, reply parsing and error text come from _shared/studio_provider.mjs.
+// Turns every failure (missing key, network, timeout, HTTP error, blocked or empty reply) into a Vietnamese InputError.
+// There is NO fallback to the other provider: a failure is reported and the user picks again.
+async function callModel(provider: string, system: string, content: unknown, maxTokens: number, timeoutMs: number, json = false) {
+  const secret = env(provider === "claude" ? "STUDIO_ANTHROPIC_KEY" : "STUDIO_GEMINI_KEY");
+  if (!secret) {
+    const missing = missingKeyFailure(provider);
+    throw new InputError(missing.message, missing.status);
+  }
+  let call;
+  try {
+    call = providerRequest(provider, { model: modelFor(provider, env), system, content, maxTokens, json });
+  } catch {
+    throw new InputError(`Tên mô hình ${providerLabel(provider)} không hợp lệ. Báo chủ shop kiểm tra STUDIO_${provider === "claude" ? "CLAUDE" : "GEMINI"}_MODEL.`, 503);
+  }
   let response: Response;
   try {
-    response = await fetch("https://api.anthropic.com/v1/messages", {
+    response = await fetch(call.url, {
       method: "POST",
-      headers: { "x-api-key": env("STUDIO_ANTHROPIC_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: env("STUDIO_CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: maxTokens,
-        system, messages: [{ role: "user", content }] }),
+      headers: { ...call.headers, [call.keyHeader]: secret },
+      body: JSON.stringify(call.body),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     const slow = error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");
-    throw new InputError(slow
-      ? `Claude trả lời quá lâu (hơn ${Math.round(timeoutMs / 1000)} giây). Thử lại, hoặc chọn ít món hơn.`
-      : "Không kết nối được tới Claude. Thử lại sau ít phút.", slow ? 504 : 502);
-  }
-  if (!response.ok) {
-    const failure = claudeFailure(response.status, await response.text().catch(() => ""));
+    const failure = networkFailure(provider, slow, timeoutMs);
     throw new InputError(failure.message, failure.status);
   }
-  const result = await response.json().catch(() => null);
-  const output = result?.content?.filter((part: { type?: string }) => part.type === "text")
-    .map((part: { text: string }) => part.text).join("").trim();
-  need(output, "Claude không trả nội dung.", 502);
-  return { output: output as string, truncated: result?.stop_reason === "max_tokens" };
+  if (!response.ok) {
+    const failure = providerFailure(provider, response.status, await response.text().catch(() => ""));
+    throw new InputError(failure.message, failure.status);
+  }
+  const parsed = parseProviderResponse(provider, await response.json().catch(() => null));
+  if (!parsed.ok) throw new InputError(parsed.message, parsed.status);
+  return { output: parsed.output as string, truncated: parsed.truncated as boolean };
 }
 
-async function ai(body: Record<string, unknown>) {
+async function ai(body: Record<string, unknown>, provider: string) {
+  const name = providerLabel(provider);
   if (body.action === "rewrite_caption") {
-    const { output } = await claude(
+    const { output } = await callModel(provider,
       "Viết lại caption tiếng Việt theo giọng đã cho, giữ giá và CTA. Chỉ trả caption.",
       JSON.stringify({ caption: text(body.caption, 4000), tone: text(body.tone, 150) }), 4096, 55000);
-    return { status: "ok", caption: output };
+    return { status: "ok", provider, caption: output };
   }
   const products = cleanProducts(body.products);
   need(products.length, "Kho đồ chưa có món hợp lệ để soạn bài.");
   const max = Number.isInteger(body.max_posts) && (body.max_posts as number) >= 1 && (body.max_posts as number) <= 5
     ? body.max_posts as number : 5;
   const input = { dna: body.dna, products, cta: body.cta };
-  const { output, truncated } = await claude(generateInstructions(products.length, max), JSON.stringify(input), 4096, 100000);
+  const { output, truncated } = await callModel(provider, generateInstructions(products.length, max),
+    JSON.stringify(input), 4096, 100000, true);
   const posts = cleanPosts(parseModelJson(output, "array"), max);
   need(posts.length, truncated
-    ? "Claude viết quá dài nên bị cắt giữa chừng. Thử lại với ít món hơn."
-    : "Claude trả dữ liệu sai định dạng, không có bài nào dùng được. Thử lại.", 502);
-  return { status: "ok", posts };
+    ? `${name} viết quá dài nên bị cắt giữa chừng. Thử lại với ít món hơn.`
+    : `${name} trả dữ liệu sai định dạng, không có bài nào dùng được. Thử lại.`, 502);
+  return { status: "ok", provider, posts };
 }
 
-async function analyzeImage(body: Record<string, unknown>, workspace: string) {
-  let url: string | null;
+// Gemini only: this server downloads one of ITS OWN storage images (a signed link it just made for a path that
+// passed imagePath()), at most 5 MB and only jpeg/png/webp, then sends it inline as base64. It never fetches
+// an address typed by a user.
+async function ownImage(link: string) {
+  need(isOwnStorageUrl(link, env("SUPABASE_URL")), "Ảnh phải thuộc kho của Studio.");
+  let response: Response;
+  try {
+    response = await fetch(link, { redirect: "error", signal: AbortSignal.timeout(20000) });
+  } catch {
+    throw new InputError("Không tải được ảnh từ kho Studio để gửi cho Gemini. Thử lại.", 502);
+  }
+  need(response.ok, "Không tải được ảnh từ kho Studio để gửi cho Gemini. Thử lại.", 502);
+  const check = checkImageHeaders(response.headers.get("content-type"), response.headers.get("content-length"));
+  if (!check.ok) throw new InputError(check.message as string, check.status as number);
+  const bytes = await readBodyLimited(response);
+  need(bytes, "Ảnh vượt quá 5 MB nên Gemini không đọc được. Hãy chọn ảnh nhỏ hơn.", 413);
+  return { mime: check.mime as string, data: toBase64(bytes as Uint8Array) };
+}
+
+async function analyzeImage(body: Record<string, unknown>, workspace: string, provider: string) {
+  const name = providerLabel(provider);
+  const plan = imagePlan(provider, { hasPath: Boolean(body.image_path), hasUrl: Boolean(body.image_url) });
+  if (plan.refusal) throw new InputError(plan.refusal.message, plan.refusal.status);
+  let image: unknown;
   if (body.image_path) {
-    url = await signedImage(imagePath(body.image_path, workspace), 300);
+    const link = await signedImage(imagePath(body.image_path, workspace), 300);
+    if (plan.mode === "inline") {
+      const file = await ownImage(link);
+      image = { type: "image_data", mime: file.mime, data: file.data };
+    } else {
+      image = { type: "image_url", url: link };
+    }
   } else {
     need(body.image_url, "Cần ảnh hoặc link ảnh để AI xem.");
-    url = imageUrl(body.image_url);
+    const url = imageUrl(body.image_url);
     need(url, "Link ảnh phải bắt đầu bằng https://, không chứa tài khoản và dài tối đa 2000 ký tự.");
+    // Claude downloads the URL itself: this server never fetches a client-supplied address.
+    image = { type: "image_url", url };
   }
-  // Claude downloads the URL itself: this server never fetches a client-supplied address.
-  const { output } = await claude(ANALYZE_SYSTEM, [
-    { type: "image", source: { type: "url", url } },
+  const { output } = await callModel(provider, ANALYZE_SYSTEM, [
+    image,
     { type: "text", text: "Phân tích ảnh sản phẩm này theo đúng định dạng JSON đã yêu cầu." },
-  ], 1024, 55000);
+  ], 1024, 55000, true);
   const analysis = cleanAnalysis(parseModelJson(output, "object"));
-  need(analysis, "Claude không nhận ra món trong ảnh hoặc trả sai định dạng. Thử lại với ảnh rõ hơn.", 502);
-  return { status: "ok", analysis };
+  need(analysis, `${name} không nhận ra món trong ảnh hoặc trả sai định dạng. Thử lại với ảnh rõ hơn.`, 502);
+  return { status: "ok", provider, analysis };
+}
+
+// The shop's default provider. If the migration has not been run yet the column is missing: use the default, do not fail.
+async function shopProvider(workspace: string) {
+  const { data: row, error } = await db.from("studio_workspaces").select("ai_provider").eq("id", workspace).maybeSingle();
+  return !error && normalizeProvider(row?.ai_provider) || DEFAULT_PROVIDER;
 }
 
 Deno.serve(async (req) => {
@@ -276,7 +326,9 @@ Deno.serve(async (req) => {
           .eq("workspace_id", workspace).order("scheduled_at").limit(500),
         db.from("studio_inbox").select("draft").eq("workspace_id", workspace).is("imported_at", null).order("created_at").limit(20),
       ]);
-      return reply({ ...data(w), role, posts: data(posts) || [], inbox: (data(inbox) || []).map(row => row.draft) });
+      // ai_ready only says whether each secret is set. Never put a key value in this response.
+      return reply({ ...data(w), role, ai_provider: await shopProvider(workspace), ai_ready: aiReadiness(env),
+        posts: data(posts) || [], inbox: (data(inbox) || []).map(row => row.draft) });
     }
     const refusal = writeRefusal(role, String(body.action));
     need(!refusal, refusal as string, 403);
@@ -295,8 +347,13 @@ Deno.serve(async (req) => {
       need(revision !== null, "Dữ liệu đã thay đổi trên thiết bị khác. Tải lại trước khi đồng bộ.", 409);
       return reply({ status: "ok", revision });
     }
-    if (body.action === "generate_plan" || body.action === "rewrite_caption") return reply(await ai(body));
-    if (body.action === "analyze_image") return reply(await analyzeImage(body, workspace));
+    if (body.action === "generate_plan" || body.action === "rewrite_caption" || body.action === "analyze_image") {
+      const choice = resolveProvider(role, body.provider, await shopProvider(workspace));
+      if (choice.refusal) throw new InputError(choice.refusal.message, choice.refusal.status);
+      return reply(body.action === "analyze_image"
+        ? await analyzeImage(body, workspace, choice.provider as string)
+        : await ai(body, choice.provider as string));
+    }
     const id = postId(body.post_id);
     if (body.action === "approve_post") {
       need(Array.isArray(body.channels) && body.channels.length && body.channels.every((c: string) => channels.includes(c)), "Chọn kênh đăng hợp lệ.");

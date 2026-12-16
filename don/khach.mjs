@@ -1,14 +1,14 @@
 // Customer order page logic (Task 10). DOM is built only with createElement/textContent; no innerHTML anywhere.
 // The token lives in the URL fragment ("#<token>"): browsers never send the fragment to a server or in Referer,
 // and this code never logs it or writes it into the DOM. It also stays in memory so a retry needs no re-read.
-import { BANK_BINS, depositFor } from '../shared/money.mjs';
+import { BANK_BINS, depositFor, MIN_DEPOSIT_PCT } from '../shared/money.mjs';
 
 export const NOT_FOUND_MESSAGE = 'Link không còn hiệu lực. Vui lòng nhắn shop để nhận link mới.';
 const OFFLINE_MESSAGE = 'Không kết nối được. Kiểm tra mạng rồi thử lại.';
 const GENERIC_MESSAGE = 'Có lỗi xảy ra, vui lòng thử lại.';
 export const STEP_LABELS = ['Đã chốt đơn', 'Đã xác nhận', 'Đang chuẩn bị / Đặt hàng', 'Đang giao / Vận chuyển', 'Đã sẵn sàng / Về kho'];
 const LEG_LABELS = { cn: 'Nội địa Trung', intl: 'Quốc tế về Việt Nam', vn: 'Giao cho khách' };
-const PCT_CHOICES = [50, 70, 100];
+const PCT_CHOICES = [10, 30, 50, 70, 100];
 
 export function tokenFromHash(hash) {
   if (typeof hash !== 'string') return null;
@@ -185,7 +185,7 @@ export function render(view, root, opts = {}) {
         pay.appendChild(grp);
         pay.appendChild(mk(doc, 'p', { class: 'muted small' }, view.reportOpen
           ? 'Bạn đã báo chuyển khoản, nhờ shop xác nhận trước khi đổi mức cọc.'
-          : 'Tối thiểu 50% tổng đơn. Số tiền được làm tròn lên đồng gần nhất.'));
+          : `Tối thiểu ${MIN_DEPOSIT_PCT}% tổng đơn. Số tiền được làm tròn lên đồng gần nhất.`));
       } else {
         pay.appendChild(mk(doc, 'h2', {}, kind === 'deposit' ? 'Chuyển khoản tiền cọc' : 'Thanh toán phần còn lại'));
       }
@@ -351,7 +351,7 @@ export function createApp({ win, root, fetchImpl, baseUrl, qrToDataUrl, clipboar
   }
 
   async function chooseDeposit(pct) {
-    if (typeof pct !== 'number' || !Number.isInteger(pct) || pct < 50 || pct > 100) throw new RangeError('DEPOSIT_PCT');
+    if (typeof pct !== 'number' || !Number.isInteger(pct) || pct < MIN_DEPOSIT_PCT || pct > 100) throw new RangeError('DEPOSIT_PCT');
     if (!view || view.reportOpen || Number(view.depositPct) === pct) return;
     return act('choose', 'choose_deposit', { pct }, `[data-pct="${pct}"]`);
   }

@@ -1,9 +1,10 @@
 // Pure logic of the order editor (no DOM, no network): totals, validation, payload and message builders.
 // The form keeps raw input strings so partially typed values survive re-renders.
-import { itemSubtotalVnd, minDeposit, depositFor } from '../shared/money.mjs';
+import { itemSubtotalVnd, minDeposit, depositFor, MIN_DEPOSIT_PCT } from '../shared/money.mjs';
 import { actionLabel, formatWhen, stepLabel, parseRateInput, formatRateInput, todayVn, formatDueShort } from './view.mjs';
 
 export const DEFAULT_LEAD_DAYS = 9;
+export { MIN_DEPOSIT_PCT };
 
 export const LEGS = [
   { leg: 'cn', label: 'Trung Quốc' },
@@ -71,7 +72,7 @@ export function computeTotals(items, rate) {
 }
 
 export function depositSummary(salePrice, pct) {
-  const p = Math.min(100, Math.max(50, Math.round(Number(pct)) || 50));
+  const p = Math.min(100, Math.max(MIN_DEPOSIT_PCT, Math.round(Number(pct)) || 50));
   const min = minDeposit(salePrice);
   const amount = depositFor(salePrice, p);
   return { min, amount, remaining: salePrice - amount };
@@ -105,7 +106,7 @@ export function validateForm(f, { moneyLocked = false, rateLocked = false } = {}
     const rate = formRate(f);
     if (!rateLocked && !(rate > 0)) return 'Nhập tỷ giá hợp lệ (ví dụ 3.650 hoặc 0,15).';
     const pct = Number(f.depositPct);
-    if (!Number.isInteger(pct) || pct < 50) return 'Mức cọc tối thiểu là 50%.';
+    if (!Number.isInteger(pct) || pct < MIN_DEPOSIT_PCT) return `Mức cọc tối thiểu là ${MIN_DEPOSIT_PCT}%.`;
     if (pct > 100) return 'Mức cọc tối đa là 100%.';
     if (!f.items?.length) return 'Thêm ít nhất một món.';
     for (const [i, it] of f.items.entries()) {

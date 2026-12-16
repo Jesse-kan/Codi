@@ -1,45 +1,56 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  itemSubtotalVnd, minDeposit, depositFor, checkDepositAmount,
+  itemSubtotalVnd, minDeposit, depositFor, checkDepositAmount, MIN_DEPOSIT_PCT,
   settlementAmount, transferNote, vietQrPayload, BANK_BINS,
 } from '../shared/money.mjs';
 
-test('minDeposit rounds up (Review Focus 3)', () => {
-  assert.equal(minDeposit(1230001), 615001);
-  assert.equal(minDeposit(1230000), 615000);
+test('minDeposit is 10% of the total, rounded up', () => {
+  assert.equal(MIN_DEPOSIT_PCT, 10);
+  assert.equal(minDeposit(1230001), 123001);
+  assert.equal(minDeposit(1230000), 123000);
+  assert.equal(minDeposit(1), 1);
+  assert.equal(minDeposit(0), 0);
+  assert.equal(minDeposit(9), 1);
+  assert.equal(minDeposit(11), 2);
 });
 
 test('depositFor', () => {
   assert.equal(depositFor(1230000, 50), 615000);
   assert.equal(depositFor(1230001, 50), 615001);
+  assert.equal(depositFor(1230000, 10), 123000);
+  assert.equal(depositFor(1230001, 10), 123001); // rounded up, never under 10%
+  assert.equal(depositFor(1230000, 30), 369000);
   assert.equal(depositFor(1230000, 70), 861000);
   assert.equal(depositFor(1230000, 100), 1230000);
   assert.equal(depositFor(1230001, 100), 1230001);
 });
 
 test('depositFor rejects bad pct', () => {
-  for (const p of [49, 101, 50.5, 70.1, NaN, '60', null, undefined, -50]) {
+  for (const p of [9, 0, 101, 50.5, 70.1, NaN, '60', null, undefined, -50]) {
     assert.throws(() => depositFor(1000, p), (e) => e instanceof RangeError && /DEPOSIT_PCT/.test(e.message));
   }
 });
 
-test('depositFor never below ceil(total/2) for pct 50 and never above total', () => {
+test('depositFor never below ceil(10% of total) and never above total, for every whole % from 10 to 100', () => {
   for (let t = 0; t <= 5000; t++) {
+    assert.ok(depositFor(t, 10) >= Math.ceil(t / 10), `total ${t}`);
     assert.ok(depositFor(t, 50) >= Math.ceil(t / 2), `total ${t}`);
   }
   for (const t of [1, 3, 999999, 1230001, 7777777, 123456789]) {
-    for (let p = 50; p <= 100; p++) {
+    for (let p = 10; p <= 100; p++) {
       const d = depositFor(t, p);
-      assert.ok(d >= Math.ceil(t / 2) && d <= t, `total ${t} pct ${p}`);
+      assert.ok(d >= Math.ceil(t / 10) && d <= t, `total ${t} pct ${p}`);
+      assert.ok(d >= Math.ceil(t * p / 100) - 1, `total ${t} pct ${p} not far below the asked %`);
     }
   }
 });
 
 test('checkDepositAmount', () => {
-  assert.deepEqual(checkDepositAmount(1230000, 600000), { ok: false, shortBy: 15000 });
-  assert.deepEqual(checkDepositAmount(1230000, 615000), { ok: true });
-  assert.deepEqual(checkDepositAmount(1230001, 615000), { ok: false, shortBy: 1 });
+  assert.deepEqual(checkDepositAmount(1230000, 120000), { ok: false, shortBy: 3000 });
+  assert.deepEqual(checkDepositAmount(1230000, 123000), { ok: true });
+  assert.deepEqual(checkDepositAmount(1230001, 123000), { ok: false, shortBy: 1 });
+  assert.deepEqual(checkDepositAmount(1230000, 600000), { ok: true }); // a 50% deposit still passes
 });
 
 test('settlementAmount', () => {

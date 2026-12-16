@@ -59,13 +59,15 @@ test('waiting deposit: chooser with ceil amounts, selected pct, QR, note, report
   assert.match(t, /Hương Trà/);
   assert.match(t, /Bạn muốn cọc bao nhiêu\?/);
   const pctBtns = [...root.querySelectorAll('[data-pct]')];
-  assert.deepEqual(pctBtns.map((b) => b.getAttribute('data-pct')), ['50', '70', '100']);
-  assert.equal(pctBtns[0].getAttribute('aria-pressed'), 'true');
-  assert.equal(pctBtns[1].getAttribute('aria-pressed'), 'false');
-  assert.match(pctBtns[0].textContent, /615\.001đ/); // ceil(1230001/2), never below 50%
-  assert.match(pctBtns[1].textContent, new RegExp(formatVnd(depositFor(1230001, 70)).replace('.', '\\.')));
-  assert.match(pctBtns[2].textContent, /Trả hết/);
-  assert.match(pctBtns[2].textContent, /1\.230\.001đ/);
+  assert.deepEqual(pctBtns.map((b) => b.getAttribute('data-pct')), ['10', '30', '50', '70', '100']);
+  assert.equal(pctBtns[2].getAttribute('aria-pressed'), 'true');
+  assert.equal(pctBtns[0].getAttribute('aria-pressed'), 'false');
+  assert.match(pctBtns[0].textContent, /123\.001đ/); // ceil(1230001 x 10%), the lowest choice
+  assert.match(pctBtns[2].textContent, /615\.001đ/); // ceil(1230001/2) at 50%
+  assert.match(pctBtns[3].textContent, new RegExp(formatVnd(depositFor(1230001, 70)).replace('.', '\\.')));
+  assert.match(pctBtns[4].textContent, /Trả hết/);
+  assert.match(pctBtns[4].textContent, /1\.230\.001đ/);
+  assert.match(t, /Tối thiểu 10% tổng đơn/);
   assert.match(t, /615\.001đ/);
   assert.match(t, new RegExp(v.qr.note));
   assert.match(t, /Cọc tối thiểu 50%/);
@@ -356,13 +358,13 @@ test('app: choose 70% posts pct and re-renders with the new amount', async () =>
   assert.equal(parseVietQr(seen[seen.length - 1]).amount, 861001);
 });
 
-test('app: choose rejects pct outside 50..100 client-side', async () => {
+test('app: choose rejects pct outside 10..100 client-side', async () => {
   const { document, root } = dom();
   const { win } = fakeWin('#' + TOKEN, document);
   const f = fakeFetch(() => ({ status: 200, body: baseView() }));
   const app = createApp({ win, root, fetchImpl: f, baseUrl: 'https://x', qrToDataUrl: noop });
   await app.load();
-  for (const bad of [49, 101, 50.5, NaN, '70']) await assert.rejects(() => app.chooseDeposit(bad), RangeError);
+  for (const bad of [9, 0, 101, 50.5, NaN, '70']) await assert.rejects(() => app.chooseDeposit(bad), RangeError);
   assert.equal(f.calls.length, 1);
 });
 

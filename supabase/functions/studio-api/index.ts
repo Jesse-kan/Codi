@@ -1,9 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { writeRefusal } from "../_shared/studio_roles.mjs";
 import {
-  ANALYZE_SYSTEM, cleanAnalysis, cleanPosts, cleanProducts, generateInstructions,
+  analyzeSystem, cleanAnalysis, cleanPosts, cleanProducts, generateInstructions,
   imageUrl, parseModelJson,
 } from "../_shared/studio_ai.mjs";
+import { cleanLines, resolveLines, visibleLineNames } from "../_shared/studio_lines.mjs";
 import {
   DEFAULT_PROVIDER, aiReadiness, checkImageHeaders, imagePlan, isOwnStorageUrl, missingKeyFailure, modelFor,
   networkFailure, normalizeProvider, parseProviderResponse, providerFailure, providerLabel, providerRequest,
@@ -264,11 +265,14 @@ async function analyzeImage(body: Record<string, unknown>, workspace: string, pr
     // Claude downloads the URL itself: this server never fetches a client-supplied address.
     image = { type: "image_url", url };
   }
-  const { output } = await callModel(provider, ANALYZE_SYSTEM, [
+  // The lines this shop offers (hidden ones left out) come from the database, never from the browser.
+  const { data: shop } = await db.from("studio_workspaces").select("state").eq("id", workspace).maybeSingle();
+  const offered = visibleLineNames(resolveLines(shop?.state));
+  const { output } = await callModel(provider, analyzeSystem(offered), [
     image,
     { type: "text", text: "Phân tích ảnh sản phẩm này theo đúng định dạng JSON đã yêu cầu." },
   ], 1024, 55000, true);
-  const analysis = cleanAnalysis(parseModelJson(output, "object"));
+  const analysis = cleanAnalysis(parseModelJson(output, "object"), [...offered, "Chưa phân loại"]);
   need(analysis, `${name} không nhận ra món trong ảnh hoặc trả sai định dạng. Thử lại với ảnh rõ hơn.`, 502);
   return { status: "ok", provider, analysis };
 }
@@ -338,6 +342,11 @@ Deno.serve(async (req) => {
       need(snapshot && typeof snapshot === "object" && Array.isArray(snapshot.products) &&
         Array.isArray(snapshot.drafts) && snapshot.settings && Number.isInteger(body.revision), "Dữ liệu Studio không hợp lệ.");
       for (const entry of [...snapshot.products, ...snapshot.drafts]) postId(entry?.id);
+      if (snapshot.settings.lines !== undefined) {
+        const checked = cleanLines(snapshot.settings.lines);
+        need(checked.ok, String(checked.message));
+        snapshot.settings.lines = checked.lines;
+      }
       for (const draft of snapshot.drafts) {
         need(typeof draft.caption === "string" && Array.isArray(draft.channels) &&
           draft.channels.every((channel: string) => channels.includes(channel)) &&

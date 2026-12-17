@@ -113,7 +113,7 @@ function number(value) {
 
 // Validates and trims Claude's analysis. Returns null when nothing usable was recognised.
 // A price is kept only when BOTH amount and currency are valid, otherwise it is null (never guessed).
-export function cleanAnalysis(raw) {
+export function cleanAnalysis(raw, lines = LINES) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const price = raw.gia_tren_anh && typeof raw.gia_tren_anh === "object" ? raw.gia_tren_anh : {};
   const amount = number(price.so_tien);
@@ -123,7 +123,7 @@ export function cleanAnalysis(raw) {
   const line = clip(raw.tuyen_do, 120);
   const analysis = {
     ten_mon: clip(raw.ten_mon, 120),
-    tuyen_do: LINES.includes(line) ? line : "Chưa phân loại",
+    tuyen_do: lines.includes(line) ? line : "Chưa phân loại",
     mau: clip(raw.mau, 80),
     chat_lieu: clip(raw.chat_lieu, 120),
     kieu_dang: clip(raw.kieu_dang, 120),
@@ -135,13 +135,19 @@ export function cleanAnalysis(raw) {
   return analysis.ten_mon || analysis.mo_ta_ngan ? analysis : null;
 }
 
-export const ANALYZE_SYSTEM = [
-  "Bạn là trợ lý của shop thời trang order. Nhìn ảnh sản phẩm và trả DUY NHẤT một đối tượng JSON (không markdown, không giải thích) với đúng các khoá:",
-  "ten_mon (tên món ngắn, tiếng Việt), tuyen_do (một trong: " + LINES.join(" | ") + "), mau, chat_lieu, kieu_dang, mo_ta_ngan (1-2 câu),",
-  "gia_tren_anh {so_tien: số hoặc null, tien_te: \"CNY\" | \"VND\" | \"USD\" hoặc null}, caption_goi_y (caption tiếng Việt, chưa ghi giá), kenh_goi_y (mảng, chỉ chọn trong IG, Threads, FB).",
-  "QUY TẮC CỨNG về giá: CHỈ điền gia_tren_anh khi thấy chữ số giá hiển thị rõ ràng trong ảnh (ví dụ nhãn ¥85 hoặc 85元). Không thấy rõ thì so_tien và tien_te đều là null.",
-  "Tuyệt đối không đoán giá thị trường, không suy ra giá từ kiểu dáng hay thương hiệu. Phần nào không nhìn thấy thì để chuỗi rỗng.",
-].join("\n");
+// lineNames: the lines this shop offers right now (hidden ones left out). "Chưa phân loại" is always the last choice.
+export function analyzeSystem(lineNames = LINES) {
+  const list = [...lineNames.filter((name) => name !== "Chưa phân loại"), "Chưa phân loại"];
+  return [
+    "Bạn là trợ lý của shop thời trang order. Nhìn ảnh sản phẩm và trả DUY NHẤT một đối tượng JSON (không markdown, không giải thích) với đúng các khoá:",
+    "ten_mon (tên món ngắn, tiếng Việt), tuyen_do (một trong: " + list.join(" | ") + "), mau, chat_lieu, kieu_dang, mo_ta_ngan (1-2 câu),",
+    "gia_tren_anh {so_tien: số hoặc null, tien_te: \"CNY\" | \"VND\" | \"USD\" hoặc null}, caption_goi_y (caption tiếng Việt, chưa ghi giá), kenh_goi_y (mảng, chỉ chọn trong IG, Threads, FB).",
+    "QUY TẮC CỨNG về giá: CHỈ điền gia_tren_anh khi thấy chữ số giá hiển thị rõ ràng trong ảnh (ví dụ nhãn ¥85 hoặc 85元). Không thấy rõ thì so_tien và tien_te đều là null.",
+    "Tuyệt đối không đoán giá thị trường, không suy ra giá từ kiểu dáng hay thương hiệu. Phần nào không nhìn thấy thì để chuỗi rỗng.",
+  ].join("\n");
+}
+
+export const ANALYZE_SYSTEM = analyzeSystem();
 
 export function generateInstructions(count, max) {
   const base = count === 1

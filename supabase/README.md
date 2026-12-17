@@ -10,6 +10,11 @@ Run `supabase --help` to see what the CLI can do, or read the [local development
 
 `studio-api` gọi Claude qua secret `STUDIO_ANTHROPIC_KEY` (bắt buộc). Tên model đổi bằng secret `STUDIO_CLAUDE_MODEL` (mặc định `claude-sonnet-5-5`).
 
-## Known limit: studio-api is single-shop
+## studio-api and several shops
 
-`functions/studio-api` accepts only the one workspace in env `STUDIO_WORKSPACE_ID` (and claims jobs for it). The owner orders page (`don-hang-staging/`) is multi-shop and stores the active shop in `localStorage['codi_active_workspace']`, which Studio staging honours only when it equals the configured `CODI_CLOUD.workspaceId` (otherwise the configured shop is used, so a stale key or second shop cannot break Studio). Generalise studio-api to check membership per request before a second shop is onboarded, otherwise a user on shop B gets 403 from Studio.
+`functions/studio-api` serves any shop the signed-in user belongs to: `writer()` looks the user up in `studio_members` for the shop in the request and answers 403 when there is no row (decision in `functions/_shared/studio_scope.mjs`, covered by `tests/studio-scope.test.mjs`). Two things stay tied to the single shop in env `STUDIO_WORKSPACE_ID`:
+
+- `javis_ingest` (the shared Javis key) only writes drafts into that shop. The key is shared, so it is not opened to every shop. If the env is empty it refuses.
+- The Google Sheets and Telegram bridge (`tick`/`drain`) only claims posts of that shop. A post saved in another shop is kept but never synced, and `approve_post` says so (`synced: false`); `read` returns `sync_enabled` for the page. Separate Sheets or Telegram per shop would need per-shop settings and Vault secrets, which is not built.
+
+The owner orders page (`don-hang-staging/`) is multi-shop and stores the active shop in `localStorage['codi_active_workspace']`. Studio staging still honours it only when it equals the configured `CODI_CLOUD.workspaceId`; the shop picker for Studio is the next step (GĐ3).

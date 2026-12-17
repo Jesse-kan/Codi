@@ -10,8 +10,11 @@ import {
   networkFailure, normalizeProvider, parseProviderResponse, providerFailure, providerLabel, providerRequest,
   readBodyLimited, resolveProvider, toBase64,
 } from "../_shared/studio_provider.mjs";
+import { WORKSPACE_ID_PATTERN, ingestScope, memberDecision, syncNote } from "../_shared/studio_scope.mjs";
 
 const env = (name: string) => Deno.env.get(name) || "";
+// The one shop that has the Google Sheets / Telegram bridge and may receive javis_ingest. It is a shop id, not a secret.
+const bridgeWorkspace = () => env("STUDIO_WORKSPACE_ID").trim();
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const origin = env("STUDIO_WEB_ORIGIN") || "https://jesse-kan.github.io";
 const cors = {
@@ -128,7 +131,7 @@ async function drain() {
   const jobs = env("STUDIO_TELEGRAM_TOKEN") && env("STUDIO_TELEGRAM_CHAT") ? ["sheet", "telegram"] : ["sheet"];
   const outcome = { sheet: 0, telegram: 0, failed: 0 };
   for (const job of jobs) {
-    const batch = data(await db.rpc("studio_claim", { shop: env("STUDIO_WORKSPACE_ID"), job })) as Post[];
+    const batch = data(await db.rpc("studio_claim", { shop: bridgeWorkspace(), job })) as Post[];
     await Promise.all(batch.map(async (post) => {
       let patch: Record<string, unknown>;
       try {
@@ -163,8 +166,10 @@ async function writer(req: Request, workspace: string) {
   need(!error && identity.user, "Phiên đăng nhập hết hạn.", 401);
   const membership = data(await db.from("studio_members").select("role")
     .eq("workspace_id", workspace).eq("user_id", identity.user.id).maybeSingle());
-  need(membership, "Tài khoản chưa được cấp quyền Studio.", 403);
-  return membership.role;
+  // Any shop the user belongs to is allowed; no row for THIS shop means 403 (decided in _shared/studio_scope.mjs).
+  const decision = memberDecision(membership);
+  need(decision.ok, String(decision.message), decision.status);
+  return decision.role as string;
 }
 
 // One model call, for either provider. The request, reply parsing and error text come from _shared/studio_provider.mjs.
@@ -298,10 +303,12 @@ Deno.serve(async (req) => {
       return reply({ status: "ok", ...await drain() });
     }
     const workspace = body.workspace_id;
-    need(typeof workspace === "string" && /^[a-f0-9-]{36}$/.test(workspace), "Workspace không hợp lệ.");
+    need(typeof workspace === "string" && WORKSPACE_ID_PATTERN.test(workspace), "Workspace không hợp lệ.");
 
-    need(workspace === env("STUDIO_WORKSPACE_ID"), "Workspace ngoài phạm vi.", 403);
     if (body.action === "javis_ingest") {
+      // The Javis key is shared, so it stays limited to the one configured shop (plan P3).
+      const scope = ingestScope(workspace, bridgeWorkspace());
+      need(scope.ok, String(scope.message), scope.status);
       need(env("STUDIO_JAVIS_TOKEN") && auth === "Bearer " + env("STUDIO_JAVIS_TOKEN"), "Chưa xác thực.", 401);
       need(body.schema === "codi-javis-drafts-v1" && Array.isArray(body.drafts) &&
         body.drafts.length > 0 && body.drafts.length <= 20, "Thiếu bản nháp Javis hợp lệ.");
@@ -332,6 +339,7 @@ Deno.serve(async (req) => {
       ]);
       // ai_ready only says whether each secret is set. Never put a key value in this response.
       return reply({ ...data(w), role, ai_provider: await shopProvider(workspace), ai_ready: aiReadiness(env),
+        sync_enabled: syncNote(workspace, bridgeWorkspace()).synced,
         posts: data(posts) || [], inbox: (data(inbox) || []).map(row => row.draft) });
     }
     const refusal = writeRefusal(role, String(body.action));
@@ -371,7 +379,9 @@ Deno.serve(async (req) => {
         channels: [...new Set(body.channels)], image_path: imagePath(body.image_path, workspace), scheduled_at: future(body.scheduled_time),
         product_ids: Array.isArray(body.product_ids) ? body.product_ids.slice(0, 20).map(postId) : [],
       }, { onConflict: "workspace_id,id", ignoreDuplicates: true }));
-      return reply({ status: "ok", message: "Đã lưu lịch. Đang chờ đồng bộ Google Sheets." });
+      // Only the configured shop has the Sheets/Telegram bridge. For any other shop say so instead of promising a sync.
+      const note = syncNote(workspace, bridgeWorkspace());
+      return reply({ status: "ok", message: note.message, synced: note.synced });
     }
 
     need(body.action === "reschedule_post" || body.action === "mark_published", "Tác vụ không hợp lệ.");

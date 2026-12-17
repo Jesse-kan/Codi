@@ -11,8 +11,19 @@ const C = "33333333-0000-0000-0000-0000000000c3";
 const CONFIGURED = "f59a35e3-2280-4a29-91cd-1fbbf530f545";
 
 test("constants match the migration", () => {
+  // The numbers are read out of the SQL text itself, so changing the limit in only one place turns this red.
+  const sql = readFileSync(new URL("../supabase/migrations/20261218000100_studio_multi_shop.sql", import.meta.url), "utf8");
+  const limit = /if owned >= (\d+) then raise exception 'SHOP_LIMIT'/.exec(sql);
+  const maxName = /length\(nm\) > (\d+) then raise exception 'INVALID_NAME'/.exec(sql);
+  assert.ok(limit, "the SHOP_LIMIT check was not found in the migration");
+  assert.ok(maxName, "the INVALID_NAME length check was not found in the migration");
+  assert.equal(SHOP_LIMIT, Number(limit[1]));
+  assert.equal(MAX_SHOP_NAME, Number(maxName[1]));
   assert.equal(SHOP_LIMIT, 10);
   assert.equal(MAX_SHOP_NAME, 120);
+  // the page keeps its own copies (one file, no module loader)
+  assert.match(html, new RegExp("const SHOP_LIMIT = " + limit[1] + ";"));
+  assert.match(html, new RegExp("const MAX_SHOP_NAME = " + maxName[1] + ";"));
 });
 
 test("pickWorkspace: the stored shop wins while the person is still a member", () => {
@@ -167,4 +178,16 @@ test("the SQL test covers the exact limit, the ordering, the fresh state and the
   assert.match(sql, /assert_list_order/);
   assert.match(sql, /'editor@shop3\.test'/, "an editor-only caller");
   assert.match(sql, /'nobody@nowhere\.test'/, "a caller who is a member of nothing");
+});
+
+test("concurrency.sh races two create_my_shop calls of an owner with 9 shops (cannot run without Postgres, so it is checked as text)", () => {
+  const sh = read("../supabase/tests/concurrency.sh");
+  assert.match(sh, /race 3: create_my_shop/);
+  assert.match(sh, /generate_series\(1, 9\)/);
+  assert.equal((sh.match(/select public\.create_my_shop\(/g) || []).length, 2, "two parallel calls");
+  assert.match(sh, /OWNED" != "10"/);
+  assert.match(sh, /CREATED" != "1"/);
+  assert.match(sh, /SHOP_LIMIT/);
+  assert.match(sh, /race3 OK/);
+  assert.match(sh.slice(sh.indexOf("race3 OK")), /exit \$rc\s*$/, "the script still ends by returning rc");
 });

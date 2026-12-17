@@ -20,8 +20,13 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) =
 const gate = () => { let open; const promise = new Promise((r) => { open = r; }); return { promise, open }; };
 
 // shops: [{ workspace_id, shop_name, role }]. Options tune what the fakes answer.
-async function boot({ shops, stored, listFails = false, confirmAnswer = true, readGate = {}, readFails = {}, saveGate = null, createError = null } = {}) {
-  const { document } = parseHTML(html);
+// staff: { [ws]: { members: [...], queue: [...] } } answers list_studio_members / list_studio_access for that shop.
+// membersGate / membersFail: { [ws]: gate | true } hold or fail list_studio_members (fill them after boot to affect later loads).
+// apiGate / apiReply: { [action]: gate | reply } hold or answer a studio-api action (approve_post, generate_plan, ...).
+// readExtra: { [ws]: { state, posts } } what `read` returns for that shop. listError: the error object my_studio_workspaces gives.
+async function boot({ shops, stored, listFails = false, listError = null, confirmAnswer = true, readGate = {}, readFails = {}, saveGate = null, createError = null,
+  staff = {}, membersGate = {}, membersFail = {}, apiGate = {}, apiReply = {}, readExtra = {}, allowBootError = false } = {}) {
+  const { document, window: dom } = parseHTML(html);
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.showModal = () => dialog.setAttribute('open', '');
     dialog.close = () => dialog.removeAttribute('open');
@@ -44,18 +49,28 @@ async function boot({ shops, stored, listFails = false, confirmAnswer = true, re
     await settle();
   };
 
+  let failList = listFails;
+  const intervals = [];
   const list = shops.map((s) => ({ ...s }));
   const roleOf = (ws) => list.find((s) => s.workspace_id === ws)?.role ?? 'viewer';
   let revision = 7;
   const supabase = {
     createClient: () => ({
-      auth: { getSession: async () => ({ data: { session: { access_token: 'tok', user: { email: 'x@y.test' } } }, error: null }) },
+      auth: { getSession: async () => ({ data: { session: { access_token: 'tok', user: { email: 'x@y.test' } } }, error: null }),
+        signInWithPassword: async () => ({ error: null }) },
       storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'u' }, error: null }) }) },
       rpc: async (name, args) => {
         calls.rpc.push({ name, args });
         if (name === 'my_studio_workspaces') {
-          return listFails ? { data: null, error: { message: 'boom', code: 'XX000' } } : { data: list.map((s) => ({ ...s })), error: null };
+          if (listError) return { data: null, error: listError };
+          return failList ? { data: null, error: { message: 'boom', code: 'XX000' } } : { data: list.map((s) => ({ ...s })), error: null };
         }
+        if (name === 'list_studio_members') {
+          if (membersGate[args.ws]) await membersGate[args.ws].promise;
+          if (membersFail[args.ws]) return { data: null, error: { message: 'members boom', code: 'XX000' } };
+          return { data: (staff[args.ws]?.members || []).map((m) => ({ ...m })), error: null };
+        }
+        if (name === 'list_studio_access') return { data: (staff[args.ws]?.queue || []).map((m) => ({ ...m })), error: null };
         if (name === 'create_my_shop') {
           if (createError) return { data: null, error: { message: createError, code: 'P0001' } };
           list.push({ workspace_id: NEW, shop_name: args.p_name, role: 'owner' });
@@ -78,20 +93,23 @@ async function boot({ shops, stored, listFails = false, confirmAnswer = true, re
       if (readGate[ws]) await readGate[ws].promise;
       if (readFails[ws]) return { ok: false, status: 500, json: async () => ({ message: 'đọc lỗi' }) };
       const name = list.find((s) => s.workspace_id === ws)?.shop_name || 'Shop';
+      const extra = readExtra[ws] || {};
       return { ok: true, status: 200, json: async () => ({
         revision: revision++, role: roleOf(ws), ai_provider: 'gemini', ai_ready: { gemini: true, claude: false },
-        state: { settings: { shopName: name }, drafts: [], products: [] }, posts: [], inbox: [] }) };
+        state: { settings: { shopName: name }, drafts: [], products: [], ...(extra.state || {}) }, posts: extra.posts || [], inbox: [] }) };
     }
     if (body.action === 'save') {
       if (saveGate) await saveGate.promise;
       return { ok: true, status: 200, json: async () => ({ revision: revision++ }) };
     }
-    return { ok: true, status: 200, json: async () => ({}) };
+    if (apiGate[body.action]) await apiGate[body.action].promise;
+    const reply = apiReply[body.action] || {};
+    return { ok: true, status: 200, json: async () => reply };
   };
 
   const ctx = vm.createContext({
     document, localStorage, fetch: fetchFake, URL, console, crypto: { randomUUID: () => 'uuid' }, Promise,
-    setTimeout: setTimeoutFake, clearTimeout: clearTimeoutFake, setInterval: () => 0, clearInterval: () => {},
+    setTimeout: setTimeoutFake, clearTimeout: clearTimeoutFake, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: () => {},
     requestAnimationFrame: (cb) => cb(), location: { href: 'https://example.test/studio/' },
     lucide: { createIcons: () => {} }, tailwind: {}, scrollTo: () => {}, __supabase: supabase,
   });
@@ -111,10 +129,14 @@ async function boot({ shops, stored, listFails = false, confirmAnswer = true, re
   for (const fn of listeners.DOMContentLoaded || []) fn();
   await settle();
 
-  assert.equal(document.getElementById('studio-login-status').textContent, '', 'the page boot hit an error');
+  if (!allowBootError) assert.equal(document.getElementById('studio-login-status').textContent, '', 'the page boot hit an error');
   const text = (id) => document.getElementById(id).textContent;
   return {
-    ctx, document, calls, writes, store, advance, text,
+    ctx, document, calls, writes, store, advance, text, list,
+    tick: () => intervals.forEach((fn) => fn()), // the 30 s refresh timer
+    failList: (v) => { failList = v; },
+    submit: (id) => document.getElementById(id).dispatchEvent(new dom.Event('submit', { cancelable: true })),
+    apiOf: (action) => calls.api.filter((c) => c.action === action),
     active: () => vm.runInContext('window.studioCloud.activeWorkspace()', ctx),
     toasts: () => [...document.querySelectorAll('#toast-container > div')].map((t) => t.textContent),
     viewerMode: () => document.body.classList.contains('role-viewer'),
@@ -281,15 +303,34 @@ test('a second switch while a pull is running is refused and cannot interleave',
 });
 
 test('edits while a switch is loading are refused instead of being saved to the wrong shop', async () => {
+  // B is an EDITOR, so the role check does not refuse the edit: only the "switching" guard in saveState can.
   const readGate = { [B]: gate() };
-  const p = await boot({ shops: owner2, readGate });
+  const p = await boot({ shops: [owner2[0], { ...owner2[1], role: 'editor' }], readGate });
   const switching = p.ctx.switchToShop(B);
   await settle();
   p.edit();
+  assert.ok(p.toasts().some((t) => /Đang chuyển shop/.test(t)), 'the person is told why the edit was not kept');
   readGate[B].open();
   await switching;
   await p.advance(2000);
   assert.deepEqual(p.saves(), []);
+});
+
+test('the 30 s refresh timer cannot start a pull of the old shop while a switch waits for a running save', async () => {
+  const saveGate = gate();
+  const p = await boot({ shops: [owner2[0], { ...owner2[1], role: 'editor' }], saveGate });
+  p.ctx.switchTab('drafts'); // the refresh timer only pulls on the Lịch / Nháp tabs
+  p.edit();
+  await p.advance(500); // a save is running (held)
+  const switching = p.ctx.switchToShop(B); // accepts the confirm, now waits for that save
+  await settle();
+  const readsBefore = p.reads().length;
+  p.tick();
+  await settle();
+  assert.equal(p.reads().length, readsBefore, 'no read started during the switch');
+  saveGate.open();
+  assert.equal(await switching, true);
+  assert.deepEqual(p.reads(), [A, B]);
 });
 
 test('if loading the new shop fails, the old shop stays active and nothing is stored', async () => {
@@ -368,15 +409,248 @@ test('an invalid name is rejected on the page before any RPC', async () => {
 });
 
 // ---------------------------------------------------------------- list failure
-test('when the shop list cannot be loaded the person is told once and the configured shop keeps working', async () => {
-  const p = await boot({ shops: owner2, stored: B, listFails: true });
-  assert.equal(p.active(), A, 'configured shop');
+test('when the shop list FAILS to load the person is stopped with a clear message and NO join request is sent', async () => {
+  const p = await boot({ shops: owner2, stored: B, listFails: true, allowBootError: true });
+  assert.deepEqual(p.calls.rpc.filter((c) => c.name === 'request_studio_access'), [], 'no join request for the configured shop');
+  assert.deepEqual(p.reads(), [], 'nothing was opened');
+  assert.match(p.text('studio-login-status'), /danh sách shop/i);
+  assert.equal(p.document.getElementById('studio-login').hasAttribute('open'), true, 'the login/retry dialog is open');
+  assert.equal(p.document.getElementById('studio-pending').hasAttribute('open'), false, 'not shown as "waiting for the owner"');
+  assert.equal(p.toasts().filter((t) => /danh sách shop/i.test(t)).length, 1);
+});
+
+test('after a failed list, trying again with the network back enters the right shop and still sends no join request to shop A', async () => {
+  const p = await boot({ shops: [{ workspace_id: B, shop_name: 'Shop Hai', role: 'editor' }], listFails: true, allowBootError: true });
+  p.failList(false);
+  p.submit('studio-login-form');
+  await settle();
+  assert.equal(p.active(), B);
+  assert.deepEqual(p.calls.rpc.filter((c) => c.name === 'request_studio_access').map((c) => c.args.ws), [B]);
+  assert.deepEqual(p.reads(), [B]);
+  assert.equal(p.text('studio-login-status'), '');
+});
+
+test('a server that does not have my_studio_workspaces yet keeps working on the configured shop (old behaviour)', async () => {
+  const listError = { message: 'Could not find the function public.my_studio_workspaces', code: 'PGRST202' };
+  const p = await boot({ shops: owner2, listError });
+  assert.equal(p.active(), A);
+  assert.deepEqual(p.calls.rpc.filter((c) => c.name === 'request_studio_access').map((c) => c.args.ws), [A]);
   assert.deepEqual(p.reads(), [A]);
-  const notices = p.toasts().filter((t) => /danh sách shop/i.test(t));
-  assert.equal(notices.length, 1);
-  await p.ctx.loadWorkspaces();
-  assert.equal(p.toasts().filter((t) => /danh sách shop/i.test(t)).length, 1, 'not repeated');
+  assert.equal(p.toasts().filter((t) => /nhiều shop/i.test(t)).length, 1);
   assert.equal(p.document.getElementById('shop-switcher-btn').classList.contains('hidden'), true);
+});
+
+test('an EMPTY list (loaded fine) may send the join request; if shops show up later the next load picks one', async () => {
+  const p = await boot({ shops: [] });
+  assert.deepEqual(p.calls.rpc.filter((c) => c.name === 'request_studio_access').map((c) => c.args.ws), [A]);
+  assert.equal(p.document.getElementById('studio-pending').hasAttribute('open'), true);
+  p.list.push({ workspace_id: B, shop_name: 'Shop Hai', role: 'editor' }); // the owner of shop B added the person
+  await p.ctx.recheckStudioAccess();
+  await settle();
+  assert.equal(p.active(), B, 'an empty first load must not freeze the choice on the configured shop');
+  assert.deepEqual(p.reads(), [B]);
+  assert.equal(p.document.getElementById('studio-pending').hasAttribute('open'), false);
+});
+
+test('a later refresh failure keeps the open shop and says so once', async () => {
+  const p = await boot({ shops: owner2 });
+  p.failList(true);
+  await p.ctx.loadWorkspaces();
+  await p.ctx.loadWorkspaces();
+  assert.equal(p.active(), A);
+  assert.equal(p.toasts().filter((t) => /danh sách shop/i.test(t)).length, 1, 'not repeated');
+});
+
+// ---------------------------------------------------------------- members panel across a switch
+const staffA = { members: [{ user_id: 'u-a1', email: 'nhanvien-a@x.test', role: 'editor' }], queue: [{ user_id: 'u-a2', email: 'cho-duyet-a@x.test' }] };
+const owners = [{ workspace_id: A, shop_name: 'Shop Một', role: 'owner' }, { workspace_id: B, shop_name: 'Shop Hai', role: 'owner' }];
+
+test('owner of A to owner of B: shop A staff rows and their buttons are gone at once, even if B\'s members are slow or fail', async () => {
+  for (const mode of ['pending', 'fails']) {
+    const membersGate = {}; const membersFail = {};
+    const p = await boot({ shops: owners, staff: { [A]: staffA }, membersGate, membersFail });
+    assert.match(p.document.getElementById('studio-member-list').textContent, /nhanvien-a@x\.test/, 'A staff shown first');
+    assert.match(p.document.getElementById('studio-member-list').innerHTML, /Xóa/);
+    if (mode === 'pending') membersGate[B] = gate(); else membersFail[B] = true;
+    assert.equal(await p.ctx.switchToShop(B), true);
+    await settle();
+    for (const id of ['studio-member-list', 'studio-pending-list']) {
+      const el = p.document.getElementById(id);
+      assert.doesNotMatch(el.innerHTML, /nhanvien-a|cho-duyet-a|Xóa|Đổi quyền|Duyệt/, mode + ': ' + id + ' still has shop A rows');
+    }
+  }
+});
+
+test('a members answer for shop A that arrives after the switch is not drawn into shop B', async () => {
+  const membersGate = {};
+  const p = await boot({ shops: [owners[0], { ...owners[1], role: 'viewer' }], staff: { [A]: staffA }, membersGate });
+  membersGate[A] = gate();
+  const loading = p.ctx.loadStudioMembers(); // asks shop A, answer is held
+  await settle();
+  assert.equal(await p.ctx.switchToShop(B), true);
+  membersGate[A].open();
+  await loading;
+  await settle();
+  assert.equal(p.document.getElementById('studio-member-list').innerHTML.trim(), '', 'late answer for A was dropped');
+  assert.equal(p.document.getElementById('studio-pending-list').innerHTML.trim(), '');
+});
+
+test('B\'s own members replace A\'s, and A\'s late answer then cannot overwrite them', async () => {
+  const membersGate = {};
+  const p = await boot({ shops: owners, staff: { [A]: staffA, [B]: { members: [{ user_id: 'u-b1', email: 'nhanvien-b@x.test', role: 'viewer' }], queue: [] } }, membersGate });
+  membersGate[A] = gate();
+  const loading = p.ctx.loadStudioMembers();
+  await settle();
+  assert.equal(await p.ctx.switchToShop(B), true);
+  await settle();
+  assert.match(p.document.getElementById('studio-member-list').textContent, /nhanvien-b@x\.test/);
+  membersGate[A].open();
+  await loading;
+  await settle();
+  assert.doesNotMatch(p.document.getElementById('studio-member-list').textContent, /nhanvien-a@x\.test/);
+  assert.match(p.document.getElementById('studio-member-list').textContent, /nhanvien-b@x\.test/);
+});
+
+// ---------------------------------------------------------------- actions in flight across a switch
+const draftA = { id: 'd_1', line: 'Tuyến Đi Làm', dayIndex: 0, time: '20:00', scheduledTime: '2099-01-01 20:00', channels: ['IG'], productIds: [], toneIndex: 0, caption: 'Xin chào' };
+const productA = { id: 'p_1', name: 'Áo Oxford', line: 'Tuyến Đi Làm', importVnd: 1000, sellVnd: 2000, image: '' };
+const postA = { id: 'post_1', scheduled_at: '2099-01-01T13:00:00Z', status: 'Scheduled', product_ids: [], sheet_dirty: false, channels: ['IG'], caption: 'c', line: 'L', revision: 3 };
+const ownerEditor = [{ workspace_id: A, shop_name: 'Shop Một', role: 'owner' }, { workspace_id: B, shop_name: 'Shop Hai', role: 'editor' }];
+const OK_APPROVE = { status: 'ok', message: 'Đã lưu lịch. Đang chờ đồng bộ Google Sheets.', synced: true };
+
+test('approve_post started in A and answered after the switch to B: sent with A, nothing applied or saved in B', async () => {
+  const apiGate = { approve_post: gate() };
+  const p = await boot({ shops: ownerEditor, readExtra: { [A]: { state: { drafts: [draftA] } } }, apiGate, apiReply: { approve_post: OK_APPROVE } });
+  const approving = p.ctx.approveDraft('d_1');
+  await settle();
+  assert.deepEqual(p.apiOf('approve_post').map((c) => c.workspace_id), [A]);
+  assert.equal(await p.ctx.switchToShop(B), true);
+  const readsBefore = p.reads().length;
+  apiGate.approve_post.open();
+  await approving;
+  await p.advance(2000);
+  assert.deepEqual(p.saves(), [], 'no save for shop B');
+  assert.equal(p.reads().length, readsBefore, 'no pull of B caused by the old action');
+  assert.ok(p.toasts().some((t) => /shop trước/.test(t)), 'the person is told it happened in the previous shop: ' + p.toasts().join(' | '));
+  assert.equal(p.toasts().some((t) => /Đã lưu lịch\. Kiểm tra/.test(t)), false, 'no success toast pretending it is B');
+});
+
+test('an action that was started in A is sent with A even if the switch resumes while it waits for its own save', async () => {
+  const saveGate = gate();
+  const p = await boot({ shops: ownerEditor, readExtra: { [A]: { state: { drafts: [draftA] } } }, saveGate, apiReply: { approve_post: OK_APPROVE } });
+  p.edit(); // unsaved change in A
+  const approving = p.ctx.approveDraft('d_1'); // flushes that save first, and the save is held
+  await settle();
+  assert.equal(p.saves().length, 1);
+  const switching = p.ctx.switchToShop(B); // confirm accepted, now waits for the same save
+  await settle();
+  saveGate.open();
+  await Promise.all([approving, switching]);
+  await p.advance(2000);
+  assert.deepEqual(p.apiOf('approve_post').map((c) => c.workspace_id), [A], 'never sent with B\'s id');
+  assert.deepEqual(p.saves().map((c) => c.workspace_id), [A]);
+});
+
+test('approving is refused while a switch is loading', async () => {
+  const readGate = { [B]: gate() };
+  const p = await boot({ shops: ownerEditor, readExtra: { [A]: { state: { drafts: [draftA] } } }, readGate, apiReply: { approve_post: OK_APPROVE } });
+  const switching = p.ctx.switchToShop(B);
+  await settle();
+  await p.ctx.approveDraft('d_1');
+  assert.deepEqual(p.apiOf('approve_post'), []);
+  assert.ok(p.toasts().some((t) => /Đang chuyển shop/.test(t)));
+  readGate[B].open();
+  await switching;
+});
+
+test('generate_plan answered after the switch: the drafts are not added to shop B and nothing is saved', async () => {
+  const apiGate = { generate_plan: gate() };
+  const reply = { status: 'ok', provider: 'gemini', posts: [{ caption: 'Bài mới', channels: ['IG'] }] };
+  const p = await boot({ shops: ownerEditor, readExtra: { [A]: { state: { products: [productA] } } }, apiGate, apiReply: { generate_plan: reply } });
+  const generating = p.ctx.runAiWeeklyGenerator();
+  await settle();
+  assert.deepEqual(p.apiOf('generate_plan').map((c) => c.workspace_id), [A]);
+  assert.equal(await p.ctx.switchToShop(B), true);
+  apiGate.generate_plan.open();
+  await generating;
+  await p.advance(2000);
+  assert.deepEqual(p.saves(), [], 'the plan for A was not saved into B');
+  assert.ok(p.toasts().some((t) => /shop trước/.test(t)), p.toasts().join(' | '));
+  assert.equal(p.document.getElementById('modal-ai-loading').classList.contains('hidden'), true, 'the progress dialog is closed');
+});
+
+test('mark_published answered after the switch does not pull shop B', async () => {
+  const apiGate = { mark_published: gate() };
+  const p = await boot({ shops: ownerEditor, readExtra: { [A]: { posts: [postA] } }, apiGate });
+  const marking = p.ctx.markPostPublished('post_1');
+  await settle();
+  assert.deepEqual(p.apiOf('mark_published').map((c) => c.workspace_id), [A]);
+  assert.equal(await p.ctx.switchToShop(B), true);
+  const readsBefore = p.reads().length;
+  apiGate.mark_published.open();
+  await marking;
+  await settle();
+  assert.equal(p.reads().length, readsBefore);
+  assert.ok(p.toasts().some((t) => /shop trước/.test(t)), p.toasts().join(' | '));
+});
+
+test('reschedule_post answered after the switch does not pull shop B', async () => {
+  const apiGate = { reschedule_post: gate() };
+  const p = await boot({ shops: ownerEditor, readExtra: { [A]: { posts: [postA] } }, apiGate });
+  p.ctx.openEditTimeModal('post_1');
+  p.document.getElementById('edit-post-datetime').value = '2099-01-02T20:00';
+  const saving = p.ctx.saveEditedPostTime();
+  await settle();
+  assert.deepEqual(p.apiOf('reschedule_post').map((c) => c.workspace_id), [A]);
+  assert.equal(await p.ctx.switchToShop(B), true);
+  const readsBefore = p.reads().length;
+  apiGate.reschedule_post.open();
+  await saving;
+  await settle();
+  assert.equal(p.reads().length, readsBefore);
+  assert.ok(p.toasts().some((t) => /shop trước/.test(t)), p.toasts().join(' | '));
+});
+
+test('a plain request reads the shop id when it is CALLED, not after the session lookup', async () => {
+  const p = await boot({ shops: owner2 });
+  const sending = p.ctx.studioCloud.request('read'); // session lookup is still pending here
+  p.ctx.studioCloud.setActiveWorkspace(B);
+  await sending;
+  assert.equal(p.calls.api.at(-1).workspace_id, A);
+});
+
+// ---------------------------------------------------------------- sync message
+test('approve on a shop without Sheets shows the server message instead of "check the sync status"', async () => {
+  const message = 'Đã lưu lịch. Shop này chưa nối Google Sheets và Telegram, nên bài không tự đồng bộ hay nhắn Telegram.';
+  const p = await boot({ shops: ownerEditor, readExtra: { [A]: { state: { drafts: [draftA] } } }, apiReply: { approve_post: { status: 'ok', message, synced: false } } });
+  await p.ctx.approveDraft('d_1');
+  await settle();
+  assert.ok(p.toasts().includes(message), p.toasts().join(' | '));
+  assert.equal(p.toasts().some((t) => /Kiểm tra trạng thái đồng bộ/.test(t)), false);
+});
+
+test('approve with synced true, or an old server that sends no synced field, keeps the usual toast', async () => {
+  for (const reply of [OK_APPROVE, { status: 'ok', message: 'Đã lưu lịch.' }]) {
+    const p = await boot({ shops: ownerEditor, readExtra: { [A]: { state: { drafts: [draftA] } } }, apiReply: { approve_post: reply } });
+    await p.ctx.approveDraft('d_1');
+    await settle();
+    assert.ok(p.toasts().some((t) => /Đã lưu lịch\. Kiểm tra trạng thái đồng bộ/.test(t)), JSON.stringify(reply) + ' -> ' + p.toasts().join(' | '));
+  }
+});
+
+// ---------------------------------------------------------------- rename
+test('renaming the shop in Cài đặt updates the name on the shop button and in the picker', async () => {
+  const p = await boot({ shops: owners });
+  assert.equal(p.text('shop-switcher-name'), 'Shop Một');
+  p.document.getElementById('set-shop-name').value = 'Tiệm Mới Tên';
+  p.edit();
+  assert.equal(p.text('shop-switcher-name'), 'Tiệm Mới Tên');
+  assert.match(p.document.getElementById('shop-switcher-btn').getAttribute('aria-label'), /Tiệm Mới Tên/);
+  p.ctx.openShopPicker();
+  const rows = [...p.document.querySelectorAll('#shop-picker-list button')].map((b) => b.textContent);
+  assert.ok(rows.some((r) => r.includes('Tiệm Mới Tên')), rows.join(' | '));
+  assert.ok(rows.some((r) => r.includes('Shop Hai')), 'the other shop keeps its name');
+  assert.equal(rows.some((r) => r.includes('Shop Một')), false, 'the old name is gone from the picker');
 });
 
 // ---------------------------------------------------------------- hostile names
@@ -420,6 +694,18 @@ test('the shop button truncates with CSS and the dialog controls are at least 44
     assert.ok(/min-h-\[44px\]|\bh-11\b/.test(close.className) && /min-w-\[44px\]|\bw-11\b/.test(close.className), dialog + ' close button');
   }
   assert.match(html, /min-h-\[44px\]/);
+});
+
+test('narrow header (class level, not seen in a browser): the shop button is capped and the status pill drops its text below sm', () => {
+  const { document } = parseHTML(html);
+  const button = document.getElementById('shop-switcher-btn');
+  assert.match(button.className, /max-w-\[7rem\]/);
+  assert.match(button.className, /min-h-\[44px\]/);
+  const text = document.getElementById('header-n8n-text');
+  assert.match(text.className, /\bhidden\b/);
+  assert.match(text.className, /\bsm:inline\b/);
+  const pill = document.getElementById('header-n8n-status');
+  assert.ok(pill.getAttribute('aria-label'), 'an icon-only pill still has a name');
 });
 
 test('every inline script of the page parses', () => {

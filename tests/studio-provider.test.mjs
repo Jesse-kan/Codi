@@ -411,11 +411,12 @@ test('per-call picker: owner gets a select, editor gets a read-only line, and th
   assert.match(page, /Soạn bằng:/);
   assert.match(page, /'Đang soạn bằng ' \+ aiName\(aiShopProvider\)/);
   assert.match(page, /cloudRole === 'owner' && aiChoice \? \{ provider: aiChoice \} : \{\}/);
-  assert.match(page, /finally \{ aiChoice = null; renderAiPickers\(\); \}/);
+  // forgotten after the call, but only when the person is still in the shop the call was made for (GĐ3 round 2)
+  assert.match(page, /finally \{ if \(pinned\.epoch === shopEpoch\) \{ aiChoice = null; renderAiPickers\(\); \} \}/);
   assert.match(page, /aiShopProvider = shared\.ai_provider === 'claude' \? 'claude' : 'gemini'/);
   assert.match(page, /ai_ready\?\.gemini/);
   assert.ok(page.includes("aiRequest('analyze_image', fields)"));
-  assert.ok(page.includes('return aiRequest(action, fields)'));
+  assert.ok(page.includes('return aiRequest(action, fields, scope)'));
   assert.ok(!page.includes("cloud.request('analyze_image'"));
 });
 

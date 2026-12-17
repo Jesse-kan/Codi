@@ -83,8 +83,28 @@ test('the sync note never uses the em dash', () => {
 // ---- wiring: index.ts must use the pure decisions (a coarse net, the pure functions are the real guard) ----
 
 test('index.ts no longer rejects every shop but one before the member check', () => {
-  assert.equal(/need\(\s*workspace\s*===\s*env\("STUDIO_WORKSPACE_ID"\)/.test(api), false,
-    'the blanket single-shop check is back');
+  // The configured shop may be compared only inside the pure helpers: no line of index.ts may compare the
+  // request workspace with the configured shop directly, in any spelling.
+  const compares = api.split('\n').filter(line =>
+    /\bworkspace\s*[!=]==?\s*(env\(|bridgeWorkspace\(\))/.test(line) ||
+    /(env\("STUDIO_WORKSPACE_ID"\)|bridgeWorkspace\(\))\s*[!=]==?\s*workspace\b/.test(line));
+  assert.deepEqual(compares, [], 'the blanket single-shop check is back');
+});
+
+test('studio_members and the shop check really stop the request, not just get computed', () => {
+  assert.ok(api.includes('need(decision.ok, String(decision.message), decision.status)'), 'writer() ignores memberDecision');
+  assert.ok(api.includes('need(scope.ok, String(scope.message), scope.status)'), 'javis_ingest ignores ingestScope');
+});
+
+test('every shop-scoped query and path stays tied to the request shop', () => {
+  assert.ok(api.includes('value.startsWith(workspace + "/")'), 'imagePath lost its shop prefix');
+  const update = api.slice(api.indexOf('const updated = data(await db.from("studio_posts").update('));
+  assert.ok(update.slice(0, 600).includes('.eq("workspace_id", workspace).eq("id", id)'), 'reschedule/mark_published lost the shop filter');
+});
+
+test('the bridge shop id is trimmed once, and claim and the notes use the same value', () => {
+  assert.ok(api.includes('const bridgeWorkspace = () => env("STUDIO_WORKSPACE_ID").trim();'));
+  assert.equal((api.match(/env\("STUDIO_WORKSPACE_ID"\)/g) || []).length, 1, 'read the env in one place only');
 });
 
 test('writer() decides membership through memberDecision', () => {
@@ -120,7 +140,7 @@ test('approve_post tells a shop without the bridge that its posts do not sync', 
 });
 
 test('drain and tick still claim only the bridge shop', () => {
-  assert.ok(api.includes('studio_claim", { shop: env("STUDIO_WORKSPACE_ID")'));
+  assert.ok(api.includes('studio_claim", { shop: bridgeWorkspace()'));
 });
 
 test('README no longer calls studio-api single-shop and still names the two limits', () => {

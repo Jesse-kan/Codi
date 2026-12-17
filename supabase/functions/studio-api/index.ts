@@ -14,7 +14,7 @@ import { WORKSPACE_ID_PATTERN, ingestScope, memberDecision, syncNote } from "../
 
 const env = (name: string) => Deno.env.get(name) || "";
 // The one shop that has the Google Sheets / Telegram bridge and may receive javis_ingest. It is a shop id, not a secret.
-const bridgeWorkspace = () => env("STUDIO_WORKSPACE_ID");
+const bridgeWorkspace = () => env("STUDIO_WORKSPACE_ID").trim();
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const origin = env("STUDIO_WEB_ORIGIN") || "https://jesse-kan.github.io";
 const cors = {
@@ -131,7 +131,7 @@ async function drain() {
   const jobs = env("STUDIO_TELEGRAM_TOKEN") && env("STUDIO_TELEGRAM_CHAT") ? ["sheet", "telegram"] : ["sheet"];
   const outcome = { sheet: 0, telegram: 0, failed: 0 };
   for (const job of jobs) {
-    const batch = data(await db.rpc("studio_claim", { shop: env("STUDIO_WORKSPACE_ID"), job })) as Post[];
+    const batch = data(await db.rpc("studio_claim", { shop: bridgeWorkspace(), job })) as Post[];
     await Promise.all(batch.map(async (post) => {
       let patch: Record<string, unknown>;
       try {

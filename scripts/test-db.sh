@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Spins up a throwaway local Postgres 16, loads the auth stub, existing.sql, migrations,
 # then runs every supabase/tests/*.test.sql. Exits non-zero on the first failure.
+# Finally it proves the multi-shop rollback: run the rollback file, check the two functions are gone, load the
+# migration again and re-run its test (supabase/tests/96_studio_multi_shop.test.sql).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,4 +56,15 @@ for f in "$ROOT"/supabase/migrations/*.sql; do load "$f"; done
 for f in "$ROOT"/supabase/tests/*.test.sql; do load "$f"; done
 CONC_PSQL="${RUN[*]} $PGBIN/psql -X -q -h $PGDIR -U postgres -d $DB" \
   bash "$ROOT/supabase/tests/concurrency.sh"
-echo "OK: all SQL tests passed"
+
+# Multi-shop (GĐ3): roll back, reload the migration, the test must still pass.
+MULTI_MIGRATION="$ROOT/supabase/migrations/20261218000100_studio_multi_shop.sql"
+MULTI_ROLLBACK="$ROOT/docs/superpowers/plans/2026-12-18-studio-multi-shop-rollback.sql"
+MULTI_TEST="$ROOT/supabase/tests/96_studio_multi_shop.test.sql"
+[ -f "$MULTI_ROLLBACK" ] || { echo "missing rollback file: $MULTI_ROLLBACK" >&2; exit 1; }
+load "$MULTI_ROLLBACK"
+LEFT="$(psql_run -d "$DB" -tA -c "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('create_my_shop', 'my_studio_workspaces')")"
+[ "$LEFT" = "0" ] || { echo "rollback left $LEFT multi-shop function(s) behind" >&2; exit 1; }
+load "$MULTI_MIGRATION"
+load "$MULTI_TEST"
+echo "OK: all SQL tests passed (multi-shop rollback and reload checked)"

@@ -131,18 +131,18 @@
 
     <!-- Top Brand Strip -->
     <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-900 to-indigo-600 flex items-center justify-center shadow-sm">
+      <div class="flex min-w-0 flex-1 items-center gap-2.5">
+        <div class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-900 to-indigo-600 flex items-center justify-center shadow-sm">
           <i data-lucide="sparkles" class="w-4 h-4 text-white"></i>
         </div>
-        <div>
-          <h1 class="text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">Codi Studio</h1>
-          <p id="header-shop-subtitle" class="text-[11px] font-medium text-slate-500 mt-0.5">Tiệm Đồ Tối Giản</p>
+        <div class="min-w-0">
+          <h1 class="truncate text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">Codi Studio</h1>
+          <p id="header-shop-subtitle" class="truncate text-[11px] font-medium text-slate-500 mt-0.5">Tiệm Đồ Tối Giản</p>
         </div>
       </div>
-      <div class="flex items-center gap-1.5">
-        <button type="button" id="shop-switcher-btn" onclick="openShopPicker()" class="hidden items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold border border-slate-200 transition active:scale-95 max-w-[120px] truncate"></button>
-        <button type="button" onclick="switchTab('settings')" id="header-n8n-status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button type="button" id="shop-switcher-btn" onclick="openShopPicker()" aria-label="Chọn hoặc tạo shop" class="hidden items-center gap-1 min-h-[44px] min-w-0 max-w-[7.5rem] px-3 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition active:scale-95"><span id="shop-switcher-name" class="min-w-0 truncate"></span><span aria-hidden="true" class="shrink-0 text-slate-400">&#9662;</span></button>
+        <button type="button" onclick="switchTab('settings')" id="header-n8n-status" class="inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
           <span id="header-n8n-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
           <span id="header-n8n-text">Chế độ Demo</span>
         </button>
@@ -676,10 +676,11 @@
     <div class="space-y-3">
       <div class="flex items-center justify-between">
         <h2 class="text-base font-extrabold text-slate-900">Chọn shop</h2>
-        <button type="button" onclick="document.getElementById('shop-picker-dialog').close()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
+        <button type="button" aria-label="Đóng" onclick="document.getElementById('shop-picker-dialog').close()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
       </div>
       <div id="shop-picker-list" class="space-y-1 max-h-56 overflow-y-auto"></div>
-      <button type="button" id="shop-picker-add-btn" onclick="openCreateShopModal()" class="hidden w-full rounded-xl border border-dashed border-indigo-300 py-2 text-xs font-bold text-indigo-600 hover:bg-indigo-50 transition">+ Tạo shop mới</button>
+      <button type="button" id="shop-picker-add-btn" onclick="openCreateShopModal()" class="hidden w-full min-h-[44px] rounded-xl border border-dashed border-indigo-300 py-2 text-sm font-bold text-indigo-600 hover:bg-indigo-50 transition">+ Tạo shop mới</button>
+      <p id="shop-picker-limit" class="hidden text-xs text-slate-500">Bạn đã có 10 shop, đây là giới hạn.</p>
     </div>
   </dialog>
 
@@ -688,13 +689,13 @@
     <div class="space-y-3">
       <div class="flex items-center justify-between">
         <h2 class="text-base font-extrabold text-slate-900">Tạo shop mới</h2>
-        <button type="button" onclick="document.getElementById('create-shop-dialog').close()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
+        <button type="button" aria-label="Đóng" onclick="document.getElementById('create-shop-dialog').close()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
       </div>
       <form id="create-shop-form" class="space-y-3" onsubmit="submitCreateShop(event)">
         <label class="block text-sm font-bold text-slate-700" for="new-shop-name">Tên shop <span class="font-normal text-slate-400">(tối đa 120 ký tự)</span></label>
-        <input id="new-shop-name" type="text" required maxlength="120" autocomplete="off" placeholder="VD: Shop Thời Trang B" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+        <input id="new-shop-name" type="text" required maxlength="120" autocomplete="off" placeholder="VD: Shop Thời Trang B" class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
         <p id="new-shop-status" role="status" class="text-xs text-rose-600"></p>
-        <button id="btn-create-shop-submit" type="submit" class="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white disabled:opacity-50">Tạo shop</button>
+        <button id="btn-create-shop-submit" type="submit" class="w-full min-h-[44px] rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white disabled:opacity-50">Tạo shop</button>
       </form>
     </div>
   </dialog>
@@ -709,13 +710,12 @@ window.CODI_CLOUD = {
   <script>
 (() => {
   const config = window.CODI_CLOUD;
-  // The stored active shop is honoured only when it is the shop this page is configured for
-  // (studio-api serves a single workspace); anything else falls back to CODI_CLOUD.workspaceId.
-  const workspaceId = () => {
-    let stored = null;
-    try { stored = localStorage.getItem("codi_active_workspace"); } catch { /* blocked storage */ }
-    return stored && stored === config.workspaceId ? stored : config.workspaceId;
-  };
+  // The shop every request targets. The page picks it (pickWorkspace) once the shop list is loaded and calls
+  // setActiveWorkspace(); until then, and for a person who belongs to no shop yet (the join request goes to the
+  // configured shop), requests use CODI_CLOUD.workspaceId. localStorage is NOT read or written here: the key
+  // codi_active_workspace is shared with the owner Orders page and only changes when the person switches shop.
+  let activeId = null;
+  const workspaceId = () => activeId || config.workspaceId;
   if (!config?.url || !config.publishableKey || !workspaceId()) return;
 
   let clientPromise;
@@ -800,6 +800,8 @@ window.CODI_CLOUD = {
     const failure = new Error(missing
       ? (name === "set_studio_ai_provider"
         ? "Máy chủ chưa cài phần chọn nhà cung cấp AI. Báo chủ shop chạy migration mới."
+        : name === "my_studio_workspaces" || name === "create_my_shop"
+        ? "Máy chủ chưa cài phần nhiều shop. Báo chủ shop chạy migration mới."
         : "Máy chủ chưa cài phần quản lý thành viên. Báo chủ shop chạy migration mới.")
       : accessErrors[code] || "Chưa xử lý được yêu cầu thành viên. Thử lại sau.");
     failure.code = missing ? "MISSING" : code;
@@ -866,6 +868,8 @@ window.CODI_CLOUD = {
     setMemberRole: (uid, role) => rpc("set_studio_member_role", { ws: workspaceId(), uid, role }),
     removeMember: (uid) => rpc("remove_studio_member", { ws: workspaceId(), uid }),
     setAiProvider: (provider) => rpc("set_studio_ai_provider", { ws: workspaceId(), provider }),
+    setActiveWorkspace(id) { activeId = typeof id === "string" && id.trim() ? id.trim() : null; },
+    activeWorkspace: () => workspaceId(),
     listWorkspaces: () => rpc("my_studio_workspaces", {}),
     createShop: (name) => rpc("create_my_shop", { p_name: name })
   };
@@ -1048,6 +1052,8 @@ window.CODI_CLOUD = {
       let saveTimer;
       let refreshTimer;
       let cloudLoading = false;
+      let switching = false; // true from the moment a shop switch starts until the new shop is loaded (or the switch is undone)
+      let pullApplied = false; // set by pullCloud once the shop data has replaced `state`
       let tempUploadedFile = null;
 
       function syncStatus(message) {
@@ -1087,12 +1093,15 @@ window.CODI_CLOUD = {
         return writeQueue;
       }
 
-      async function pullCloud() {
-        if (cloudLoading || unsaved || cloudRevision === null && !cloudRole) return;
+      // Returns true once the shop data has replaced `state`. forSwitch is passed only by switchToShop(): every other
+      // caller (timer, refresh button) stays out while a switch is running.
+      async function pullCloud(forSwitch = false) {
+        if (cloudLoading || (switching && !forSwitch) || unsaved || cloudRevision === null && !cloudRole) return false;
         cloudLoading = true;
+        pullApplied = false;
         try {
           const shared = await cloud.request('read');
-          if (unsaved) return;
+          if (unsaved) return false;
           cloudRevision = shared.revision;
           cloudRole = shared.role;
           aiShopProvider = shared.ai_provider === 'claude' ? 'claude' : 'gemini';
@@ -1112,9 +1121,10 @@ window.CODI_CLOUD = {
             try { return { ...item, image: await cloud.signedImage(item.imagePath) }; }
             catch { return { ...item, image: '' }; }
           }));
-          if (unsaved) return;
+          if (unsaved) return false;
           state = { settings: { ...DEFAULT_DATA.settings, ...snapshot.settings },
             products, drafts: snapshot.drafts.filter(item => !scheduledIds.has(item.id)), scheduled: posts };
+          pullApplied = true;
           document.getElementById('studio-migrate').classList.toggle('hidden', cloudHasData || cloudRole !== 'owner');
           document.getElementById('header-shop-subtitle').textContent = state.settings.shopName;
           renderCurrentScreen();
@@ -1124,6 +1134,7 @@ window.CODI_CLOUD = {
             unsaved = true;
             await flushCloud();
           }
+          return true;
         } finally {
           cloudLoading = false;
         }
@@ -1171,6 +1182,20 @@ window.CODI_CLOUD = {
       let loginMode = 'in';
       let pendingCount = 0;
       let cloudStarted = false;
+      let accountEmail = '';
+
+      // The account line and the members panel depend on the role in the OPEN shop: call again after every switch.
+      function renderAccountUi() {
+        document.getElementById('studio-account-info').textContent =
+          accountEmail + ' - quyền: ' + (ROLE_LABELS[cloudRole] || cloudRole);
+        document.getElementById('studio-members').classList.toggle('hidden', cloudRole !== 'owner');
+        if (cloudRole === 'owner') loadStudioMembers().catch(error => syncStatus(error.message));
+        else {
+          document.getElementById('studio-pending-list').innerHTML = '';
+          document.getElementById('studio-member-list').innerHTML = '';
+          setSettingsBadge(0);
+        }
+      }
 
       // Write buttons ([data-write]) are hidden for a viewer by the body.role-viewer CSS rule. The server refuses the write anyway (403).
       function applyRoleUi() {
@@ -1297,6 +1322,10 @@ window.CODI_CLOUD = {
       // One place decides what a logged-in person sees: members go in, everyone else waits.
       async function enterStudio() {
         const user = await cloud.user();
+        // Pick the open shop BEFORE asking for access: a person who belongs only to shop B must be recognised in B,
+        // not sent to join the configured shop A. An empty or failed list keeps the configured shop (join request).
+        accountEmail = user?.email || '';
+        await loadWorkspaces();
         let access;
         try { access = await cloud.access(); }
         catch (error) {
@@ -1313,16 +1342,12 @@ window.CODI_CLOUD = {
         pending.close();
         document.getElementById('studio-login').close();
         cloudRole = access.role;
-        await loadWorkspaces();
         await pullCloud();
         applyRoleUi();
         document.getElementById('studio-cloud-controls').classList.remove('hidden');
         document.getElementById('studio-legacy-endpoint').classList.add('hidden');
         document.getElementById('studio-account').classList.remove('hidden');
-        document.getElementById('studio-account-info').textContent =
-          (user?.email || '') + ' - quyền: ' + (ROLE_LABELS[cloudRole] || cloudRole);
-        document.getElementById('studio-members').classList.toggle('hidden', cloudRole !== 'owner');
-        if (cloudRole === 'owner') loadStudioMembers().catch(error => syncStatus(error.message));
+        renderAccountUi();
         if (!cloudStarted) {
           cloudStarted = true;
           refreshTimer = setInterval(() => {
@@ -1344,11 +1369,13 @@ window.CODI_CLOUD = {
       async function loadStudioMembers() {
         if (!cloud || cloudRole !== 'owner') return;
         const status = document.getElementById('studio-members-status');
+        const shop = cloud.activeWorkspace();
         try {
           const [queue, members] = await Promise.all([cloud.listAccess(), cloud.listMembers()]);
+          if (shop !== cloud.activeWorkspace()) return; // the person switched shop meanwhile: this answer is for the old shop
           status.textContent = '';
           renderMembers(queue || [], members || []);
-        } catch (error) { status.textContent = error.message; }
+        } catch (error) { if (shop === cloud.activeWorkspace()) status.textContent = error.message; }
       }
       window.loadStudioMembers = loadStudioMembers;
 
@@ -1490,6 +1517,8 @@ window.CODI_CLOUD = {
       function saveState() {
         if (cloud) {
           if (cloudRole === 'viewer') { showToast('Tài khoản này chỉ xem.', 'error'); return; }
+          // Mid-switch the page still shows the old shop while requests would already go to the new one.
+          if (switching) { showToast('Đang chuyển shop, chưa lưu được. Thử lại sau giây lát.', 'error'); return; }
           unsaved = true;
           syncStatus('Đang chờ đồng bộ…');
           clearTimeout(saveTimer);
@@ -1534,57 +1563,135 @@ window.CODI_CLOUD = {
       }
 
       let shopList = [];
+      let shopsLoaded = false;
+      let shopListWarned = false;
+      const readStoredShop = () => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } };
+      const SHOP_ERRORS = {
+        FORBIDDEN: 'Chỉ chủ shop mới tạo được shop mới.',
+        SHOP_LIMIT: 'Đã đạt giới hạn ' + SHOP_LIMIT + ' shop.',
+        INVALID_NAME: 'Tên shop không hợp lệ.',
+        NOT_AUTHENTICATED: 'Cần đăng nhập.'
+      };
 
+      // Loads the shops the person belongs to. The FIRST successful load picks the open shop (pickWorkspace: the saved
+      // one, else the configured one, else the first) and tells studioCloud; later loads only refresh the list and keep
+      // the open shop. codi_active_workspace is shared with the Orders page, so it is never written here.
       async function loadWorkspaces() {
         if (!cloud) return;
         try {
           shopList = await cloud.listWorkspaces() || [];
-          const stored = (() => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } })();
-          const chosen = pickWorkspace(shopList, stored, window.CODI_CLOUD.workspaceId);
-          if (chosen && chosen !== window.CODI_CLOUD.workspaceId) {
-            try { localStorage.setItem('codi_active_workspace', chosen); } catch {}
+          if (!shopsLoaded) {
+            shopsLoaded = true;
+            cloud.setActiveWorkspace(pickWorkspace(shopList, readStoredShop(), window.CODI_CLOUD.workspaceId));
           }
-          renderShopSwitcher();
-        } catch {}
+        } catch {
+          // Keep working on the configured shop (no switching, no new shop) and say so once.
+          if (!shopListWarned) {
+            shopListWarned = true;
+            const message = 'Chưa tải được danh sách shop. Đang dùng shop mặc định.';
+            syncStatus(message);
+            showToast(message, 'error');
+          }
+        }
+        renderShopSwitcher();
       }
+      window.loadWorkspaces = loadWorkspaces;
 
+      // The button shows whenever the person can DO something with it: pick between shops, or create one (an owner of a
+      // single shop has nothing to pick, but must still reach "Tạo shop mới").
       function renderShopSwitcher() {
         const btn = document.getElementById('shop-switcher-btn');
         if (!btn) return;
-        if (!cloud || shopList.length <= 1) { btn.classList.add('hidden'); return; }
-        btn.classList.remove('hidden');
-        const stored = (() => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } })();
-        const active = pickWorkspace(shopList, stored, window.CODI_CLOUD.workspaceId);
-        const shop = shopList.find((s) => s.workspace_id === active);
-        btn.textContent = (shop && shop.shop_name) ? shop.shop_name.slice(0, 16) : 'Chọn shop';
+        const show = Boolean(cloud) && (shopList.length > 1 || canCreateShop(shopList));
+        btn.classList.toggle('hidden', !show);
+        btn.classList.toggle('inline-flex', show);
+        if (!show) return;
+        const shop = shopList.find((s) => s.workspace_id === cloud.activeWorkspace());
+        const name = (shop && shop.shop_name) || 'Chọn shop';
+        document.getElementById('shop-switcher-name').textContent = name;
+        btn.setAttribute('aria-label', 'Chọn hoặc tạo shop. Đang mở: ' + name);
       }
 
       window.openShopPicker = function () {
-        const stored = (() => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } })();
-        const active = pickWorkspace(shopList, stored, window.CODI_CLOUD.workspaceId);
+        const active = cloud.activeWorkspace();
         const list = document.getElementById('shop-picker-list');
-        list.innerHTML = shopList.map((s) => {
-          const isActive = s.workspace_id === active;
-          return `<button type="button" onclick="switchToShop('${s.workspace_id}')" class="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold ${isActive ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'}">${escapeHtml(s.shop_name || 'Shop chưa đặt tên')} <span class="text-xs text-slate-400">${s.role}</span></button>`;
-        }).join('');
-        const canAdd = canCreateShop(shopList) && shopList.filter((s) => s.role === 'owner').length < SHOP_LIMIT;
+        list.textContent = '';
+        for (const shop of shopList) {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full min-h-[44px] flex items-center justify-between gap-2 px-3 rounded-xl text-left text-sm font-semibold '
+            + (shop.workspace_id === active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50');
+          if (shop.workspace_id === active) row.setAttribute('aria-current', 'true');
+          const name = document.createElement('span');
+          name.className = 'min-w-0 truncate';
+          name.textContent = shop.shop_name || 'Shop chưa đặt tên';
+          const role = document.createElement('span');
+          role.className = 'shrink-0 text-xs text-slate-400';
+          role.textContent = ROLE_LABELS[shop.role] || shop.role;
+          row.append(name, role);
+          row.addEventListener('click', () => window.switchToShop(shop.workspace_id));
+          list.appendChild(row);
+        }
+        const owned = shopList.filter((s) => s.role === 'owner').length;
+        const canAdd = canCreateShop(shopList) && owned < SHOP_LIMIT;
         document.getElementById('shop-picker-add-btn').classList.toggle('hidden', !canAdd);
+        document.getElementById('shop-picker-limit').classList.toggle('hidden', !(canCreateShop(shopList) && !canAdd));
         document.getElementById('shop-picker-dialog').showModal();
       };
 
-      window.switchToShop = async function (wsId) {
+      // Switch the open shop. Returns true when the new shop is loaded, false when nothing changed.
+      // Order matters: ask about unsaved edits, stop every pending save, let a save already running finish against the
+      // OLD shop, and only then point studioCloud at the new one and pull it. If the pull fails the old shop is restored.
+      window.switchToShop = async function (wsId, options = {}) {
         document.getElementById('shop-picker-dialog').close();
-        if (!wsId) return;
-        try { localStorage.setItem('codi_active_workspace', wsId); } catch {}
         const shop = shopList.find((s) => s.workspace_id === wsId);
-        document.getElementById('header-shop-subtitle').textContent = (shop && shop.shop_name) || 'Shop';
-        cloudRole = null;
-        cloudRevision = null;
-        cloudHasData = false;
-        unsaved = false;
-        await pullCloud();
+        if (!cloud || !shop || wsId === cloud.activeWorkspace()) return false;
+        if (switching || cloudLoading) {
+          showToast('Đang tải dữ liệu, thử lại sau giây lát.', 'error');
+          return false;
+        }
+        if (unsaved && !window.confirm('Có chỉnh sửa chưa đồng bộ ở shop hiện tại. Nếu chuyển shop, các chỉnh sửa này sẽ bị bỏ. Vẫn chuyển shop?')) return false;
+
+        switching = true; // from here no timer, refresh or edit can start a pull or a save
+        const before = { id: cloud.activeWorkspace(), role: cloudRole, revision: cloudRevision, hasData: cloudHasData,
+          state, aiShopProvider, aiReady, aiChoice, unsaved };
+        let failure = null;
+        let loaded = false;
+        try {
+          clearTimeout(saveTimer);
+          unsaved = false;
+          await writeQueue.catch(() => {}); // a save already running still goes to the old shop
+          clearTimeout(saveTimer);
+          unsaved = false;
+          cloud.setActiveWorkspace(wsId);
+          cloudRole = shop.role; // the role in the shop list; pullCloud replaces it with the one `read` returns
+          cloudRevision = null;
+          cloudHasData = false;
+          aiChoice = null;
+          try { loaded = await pullCloud(true); }
+          catch (error) { failure = error; loaded = pullApplied; }
+        } finally {
+          switching = false;
+        }
+        if (!loaded) {
+          cloud.setActiveWorkspace(before.id);
+          cloudRole = before.role; cloudRevision = before.revision; cloudHasData = before.hasData;
+          state = before.state; aiShopProvider = before.aiShopProvider; aiReady = before.aiReady; aiChoice = before.aiChoice;
+          applyRoleUi();
+          renderShopSwitcher();
+          if (before.unsaved) saveState(); // the edits are still on screen: schedule their save to the old shop again
+          const message = failure ? failure.message : 'Không tải được shop này. Vẫn giữ shop hiện tại.';
+          syncStatus(message);
+          showToast(message, 'error');
+          return false;
+        }
+        try { localStorage.setItem('codi_active_workspace', wsId); } catch { /* blocked storage */ }
+        applyRoleUi();
+        renderAccountUi();
         renderShopSwitcher();
-        showToast('Đã chuyển sang ' + ((shop && shop.shop_name) || 'shop mới.'));
+        if (failure) showToast(failure.message, 'error');
+        if (options.announce !== false) showToast('Đã chuyển sang ' + (shop.shop_name || 'shop mới') + '.');
+        return true;
       };
 
       window.openCreateShopModal = function () {
@@ -1605,15 +1712,19 @@ window.CODI_CLOUD = {
         status.textContent = 'Đang tạo shop...';
         try {
           const result = await cloud.createShop(check.name);
-          const errors = { FORBIDDEN: 'Chỉ chủ shop mới tạo được shop mới.', SHOP_LIMIT: 'Đã đạt giới hạn ' + SHOP_LIMIT + ' shop.', INVALID_NAME: 'Tên shop không hợp lệ.', NOT_AUTHENTICATED: 'Cần đăng nhập.' };
-          if (result && result.error) { status.textContent = errors[result.error] || result.error; return; }
           document.getElementById('create-shop-dialog').close();
           await loadWorkspaces();
-          if (result && result.workspace_id) await switchToShop(result.workspace_id);
-          showToast('Đã tạo shop "' + check.name + '".');
+          const id = result && result.workspace_id;
+          if (!id) { showToast('Đã tạo shop "' + check.name + '".'); return; }
+          // The list may not have refreshed (network): the shop exists and the caller owns it.
+          if (!shopList.some((s) => s.workspace_id === id)) shopList.push({ workspace_id: id, shop_name: check.name, role: 'owner' });
+          renderShopSwitcher();
+          const switched = await switchToShop(id, { announce: false });
+          showToast(switched
+            ? 'Đã tạo shop "' + check.name + '" và chuyển sang shop này.'
+            : 'Shop "' + check.name + '" đã được tạo, chưa chuyển sang. Mở danh sách shop để chuyển.', switched ? 'success' : 'error');
         } catch (err) {
-          const errors = { FORBIDDEN: 'Chỉ chủ shop mới tạo được shop mới.', SHOP_LIMIT: 'Đã đạt giới hạn ' + SHOP_LIMIT + ' shop.', INVALID_NAME: 'Tên shop không hợp lệ.', NOT_AUTHENTICATED: 'Cần đăng nhập.' };
-          status.textContent = errors[String(err.message).trim()] || err.message;
+          status.textContent = SHOP_ERRORS[err.code] || err.message;
         } finally {
           btn.disabled = false;
         }
@@ -1845,7 +1956,10 @@ window.CODI_CLOUD = {
           error: 'bg-rose-600 text-white border-rose-500'
         };
         toast.className = `pointer-events-auto flex items-center gap-2 px-4 py-3 rounded-2xl text-xs font-bold shadow-lg border transition-all duration-300 translate-y-[-8px] opacity-0 ${colors[type] || colors.success}`;
-        toast.innerHTML = `<span class="flex-1">${escapeHtml(message)}</span>`;
+        const label = document.createElement('span');
+        label.className = 'flex-1';
+        label.textContent = String(message ?? '');
+        toast.appendChild(label);
         container.appendChild(toast);
 
         requestAnimationFrame(() => {

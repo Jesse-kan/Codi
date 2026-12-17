@@ -141,6 +141,7 @@
         </div>
       </div>
       <div class="flex items-center gap-1.5">
+        <button type="button" id="shop-switcher-btn" onclick="openShopPicker()" class="hidden items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold border border-slate-200 transition active:scale-95 max-w-[120px] truncate"></button>
         <button type="button" onclick="switchTab('settings')" id="header-n8n-status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
           <span id="header-n8n-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
           <span id="header-n8n-text">Chế độ Demo</span>
@@ -670,6 +671,34 @@
       </div>
     </div>
   </dialog>
+  <!-- ==================== SHOP PICKER DIALOG ==================== -->
+  <dialog id="shop-picker-dialog" class="w-[min(90vw,24rem)] rounded-2xl bg-white p-5 shadow-xl backdrop:bg-slate-950/60">
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-extrabold text-slate-900">Chọn shop</h2>
+        <button type="button" onclick="document.getElementById('shop-picker-dialog').close()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
+      </div>
+      <div id="shop-picker-list" class="space-y-1 max-h-56 overflow-y-auto"></div>
+      <button type="button" id="shop-picker-add-btn" onclick="openCreateShopModal()" class="hidden w-full rounded-xl border border-dashed border-indigo-300 py-2 text-xs font-bold text-indigo-600 hover:bg-indigo-50 transition">+ Tạo shop mới</button>
+    </div>
+  </dialog>
+
+  <!-- ==================== CREATE SHOP DIALOG ==================== -->
+  <dialog id="create-shop-dialog" class="w-[min(90vw,24rem)] rounded-2xl bg-white p-5 shadow-xl backdrop:bg-slate-950/60">
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-extrabold text-slate-900">Tạo shop mới</h2>
+        <button type="button" onclick="document.getElementById('create-shop-dialog').close()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
+      </div>
+      <form id="create-shop-form" class="space-y-3" onsubmit="submitCreateShop(event)">
+        <label class="block text-sm font-bold text-slate-700" for="new-shop-name">Tên shop <span class="font-normal text-slate-400">(tối đa 120 ký tự)</span></label>
+        <input id="new-shop-name" type="text" required maxlength="120" autocomplete="off" placeholder="VD: Shop Thời Trang B" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+        <p id="new-shop-status" role="status" class="text-xs text-rose-600"></p>
+        <button id="btn-create-shop-submit" type="submit" class="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white disabled:opacity-50">Tạo shop</button>
+      </form>
+    </div>
+  </dialog>
+
   <script>
 window.CODI_CLOUD = {
   url: 'https://eacmockbnbtamfsxrmmc.supabase.co',
@@ -836,7 +865,9 @@ window.CODI_CLOUD = {
     listMembers: () => rpc("list_studio_members", { ws: workspaceId() }),
     setMemberRole: (uid, role) => rpc("set_studio_member_role", { ws: workspaceId(), uid, role }),
     removeMember: (uid) => rpc("remove_studio_member", { ws: workspaceId(), uid }),
-    setAiProvider: (provider) => rpc("set_studio_ai_provider", { ws: workspaceId(), provider })
+    setAiProvider: (provider) => rpc("set_studio_ai_provider", { ws: workspaceId(), provider }),
+    listWorkspaces: () => rpc("my_studio_workspaces", {}),
+    createShop: (name) => rpc("create_my_shop", { p_name: name })
   };
 })();
 </script>
@@ -1282,6 +1313,7 @@ window.CODI_CLOUD = {
         pending.close();
         document.getElementById('studio-login').close();
         cloudRole = access.role;
+        await loadWorkspaces();
         await pullCloud();
         applyRoleUi();
         document.getElementById('studio-cloud-controls').classList.remove('hidden');
@@ -1473,6 +1505,119 @@ window.CODI_CLOUD = {
           showToast('Bộ nhớ trình duyệt đầy, hãy xóa bớt ảnh lớn.', 'error');
         }
       }
+
+      // ==================== SHOP PICKER (GĐ3) ====================
+      // Inline copy of supabase/functions/_shared/studio_shops.mjs (single-file page, no module loader).
+      // tests/studio-shops.test.mjs runs both copies on the same inputs.
+      const SHOP_LIMIT = 10;
+      const MAX_SHOP_NAME = 120;
+
+      function pickWorkspace(list, stored, configured) {
+        const shops = Array.isArray(list) ? list.filter((shop) => shop && typeof shop.workspace_id === 'string') : [];
+        const ids = shops.map((shop) => shop.workspace_id);
+        if (!ids.length) return configured;
+        if (typeof stored === 'string' && ids.includes(stored)) return stored;
+        if (typeof configured === 'string' && ids.includes(configured)) return configured;
+        return ids[0];
+      }
+
+      function cleanShopName(value) {
+        if (typeof value !== 'string') return { ok: false, message: 'Nhập tên shop.' };
+        const name = value.trim().replace(/\s+/g, ' ');
+        if (!name) return { ok: false, message: 'Nhập tên shop.' };
+        if (name.length > MAX_SHOP_NAME) return { ok: false, message: 'Tên shop dài tối đa ' + MAX_SHOP_NAME + ' ký tự.' };
+        return { ok: true, name };
+      }
+
+      function canCreateShop(list) {
+        return Array.isArray(list) && list.some((shop) => shop && shop.role === 'owner');
+      }
+
+      let shopList = [];
+
+      async function loadWorkspaces() {
+        if (!cloud) return;
+        try {
+          shopList = await cloud.listWorkspaces() || [];
+          const stored = (() => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } })();
+          const chosen = pickWorkspace(shopList, stored, window.CODI_CLOUD.workspaceId);
+          if (chosen && chosen !== window.CODI_CLOUD.workspaceId) {
+            try { localStorage.setItem('codi_active_workspace', chosen); } catch {}
+          }
+          renderShopSwitcher();
+        } catch {}
+      }
+
+      function renderShopSwitcher() {
+        const btn = document.getElementById('shop-switcher-btn');
+        if (!btn) return;
+        if (!cloud || shopList.length <= 1) { btn.classList.add('hidden'); return; }
+        btn.classList.remove('hidden');
+        const stored = (() => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } })();
+        const active = pickWorkspace(shopList, stored, window.CODI_CLOUD.workspaceId);
+        const shop = shopList.find((s) => s.workspace_id === active);
+        btn.textContent = (shop && shop.shop_name) ? shop.shop_name.slice(0, 16) : 'Chọn shop';
+      }
+
+      window.openShopPicker = function () {
+        const stored = (() => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } })();
+        const active = pickWorkspace(shopList, stored, window.CODI_CLOUD.workspaceId);
+        const list = document.getElementById('shop-picker-list');
+        list.innerHTML = shopList.map((s) => {
+          const isActive = s.workspace_id === active;
+          return `<button type="button" onclick="switchToShop('${s.workspace_id}')" class="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold ${isActive ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'}">${escapeHtml(s.shop_name || 'Shop chưa đặt tên')} <span class="text-xs text-slate-400">${s.role}</span></button>`;
+        }).join('');
+        const canAdd = canCreateShop(shopList) && shopList.filter((s) => s.role === 'owner').length < SHOP_LIMIT;
+        document.getElementById('shop-picker-add-btn').classList.toggle('hidden', !canAdd);
+        document.getElementById('shop-picker-dialog').showModal();
+      };
+
+      window.switchToShop = async function (wsId) {
+        document.getElementById('shop-picker-dialog').close();
+        if (!wsId) return;
+        try { localStorage.setItem('codi_active_workspace', wsId); } catch {}
+        const shop = shopList.find((s) => s.workspace_id === wsId);
+        document.getElementById('header-shop-subtitle').textContent = (shop && shop.shop_name) || 'Shop';
+        cloudRole = null;
+        cloudRevision = null;
+        cloudHasData = false;
+        unsaved = false;
+        await pullCloud();
+        renderShopSwitcher();
+        showToast('Đã chuyển sang ' + ((shop && shop.shop_name) || 'shop mới.'));
+      };
+
+      window.openCreateShopModal = function () {
+        document.getElementById('shop-picker-dialog').close();
+        document.getElementById('new-shop-name').value = '';
+        document.getElementById('new-shop-status').textContent = '';
+        document.getElementById('create-shop-dialog').showModal();
+      };
+
+      window.submitCreateShop = async function (e) {
+        e.preventDefault();
+        const input = document.getElementById('new-shop-name');
+        const status = document.getElementById('new-shop-status');
+        const check = cleanShopName(input.value);
+        if (!check.ok) { status.textContent = check.message; return; }
+        const btn = document.getElementById('btn-create-shop-submit');
+        btn.disabled = true;
+        status.textContent = 'Đang tạo shop...';
+        try {
+          const result = await cloud.createShop(check.name);
+          const errors = { FORBIDDEN: 'Chỉ chủ shop mới tạo được shop mới.', SHOP_LIMIT: 'Đã đạt giới hạn ' + SHOP_LIMIT + ' shop.', INVALID_NAME: 'Tên shop không hợp lệ.', NOT_AUTHENTICATED: 'Cần đăng nhập.' };
+          if (result && result.error) { status.textContent = errors[result.error] || result.error; return; }
+          document.getElementById('create-shop-dialog').close();
+          await loadWorkspaces();
+          if (result && result.workspace_id) await switchToShop(result.workspace_id);
+          showToast('Đã tạo shop "' + check.name + '".');
+        } catch (err) {
+          const errors = { FORBIDDEN: 'Chỉ chủ shop mới tạo được shop mới.', SHOP_LIMIT: 'Đã đạt giới hạn ' + SHOP_LIMIT + ' shop.', INVALID_NAME: 'Tên shop không hợp lệ.', NOT_AUTHENTICATED: 'Cần đăng nhập.' };
+          status.textContent = errors[String(err.message).trim()] || err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      };
 
       // ==================== TUYẾN ĐỒ THEO SHOP ====================
       // Copy of supabase/functions/_shared/studio_lines.mjs (this page is one file, no module loader).

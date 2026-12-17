@@ -295,6 +295,20 @@
         </div>
       </div>
 
+      <div id="line-manager" class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3 shadow-sm">
+        <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
+          <i data-lucide="tag" class="w-4 h-4 text-indigo-600"></i>
+          <h3 class="text-sm font-bold text-slate-900">Tuyến đồ của shop</h3>
+        </div>
+        <p class="text-[11px] text-slate-500">Mỗi shop có danh sách tuyến riêng. Sửa tên một tuyến sẽ đổi tên cho mọi món trong Kho đồ; bài đã lên lịch giữ tên cũ. Tuyến ẩn không hiện ở form và bộ lọc, các món cũ vẫn nằm trong "Tất cả". "Chưa phân loại" là mục có sẵn.</p>
+        <div id="line-manager-list" class="space-y-2"></div>
+        <form id="line-add-form" data-write class="flex gap-2" onsubmit="addLineFromForm(event)">
+          <label class="sr-only" for="line-add-input">Tên tuyến mới</label>
+          <input id="line-add-input" type="text" maxlength="120" autocomplete="off" placeholder="Tên tuyến mới, ví dụ Đồ Ngủ" class="min-w-0 flex-1 min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+          <button type="submit" class="shrink-0 min-h-[44px] rounded-xl bg-slate-900 px-4 text-xs font-bold text-white">Thêm</button>
+        </form>
+      </div>
+
       <form id="settings-form" class="space-y-4" onsubmit="saveSettingsForm(event)">
         <!-- Section 1: DNA Shop -->
         <div class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5 shadow-sm">
@@ -541,12 +555,7 @@
         <!-- Line Selector -->
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">Tuyến đồ</label>
-          <select id="prod-line" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
-            <option value="Chưa phân loại">✨ Để AI tự xếp tuyến đồ</option>
-            <option value="Tuyến Đi Làm">Tuyến Đi Làm</option>
-            <option value="Tuyến Cafe Cuối Tuần">Tuyến Cafe Cuối Tuần</option>
-            <option value="Tuyến Tối Giản">Tuyến Tối Giản</option>
-          </select>
+          <select id="prod-line" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"></select>
         </div>
 
         <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm py-3 rounded-xl shadow-sm transition">
@@ -1412,6 +1421,7 @@ window.CODI_CLOUD = {
       }
       let activeTab = 'vault';
       let activeVaultLine = 'Tất cả';
+      let vaultChips = [];
       let activeDraftChannel = 'Tất cả';
       let activeScheduleDay = null; // null = all 7 days, or 0..6
       let activeScheduleStatus = 'Tất cả';
@@ -1463,6 +1473,150 @@ window.CODI_CLOUD = {
           showToast('Bộ nhớ trình duyệt đầy, hãy xóa bớt ảnh lớn.', 'error');
         }
       }
+
+      // ==================== TUYẾN ĐỒ THEO SHOP ====================
+      // Copy of supabase/functions/_shared/studio_lines.mjs (this page is one file, no module loader).
+      // tests/studio-lines.test.mjs runs both on the same inputs: change them together.
+      // The list lives in state.settings.lines = [{ name, hidden }]; product.line holds the NAME.
+      const UNSORTED = 'Chưa phân loại';
+      const DEFAULT_LINES = ['Tuyến Đi Làm', 'Tuyến Cafe Cuối Tuần', 'Tuyến Tối Giản'];
+      const MAX_LINES = 30;
+      const MAX_LINE_NAME = 120;
+
+      function tidyLine(value) {
+        return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+      }
+
+      function cleanLines(value) {
+        if (!Array.isArray(value)) return { ok: false, message: 'Danh sách tuyến đồ không hợp lệ.' };
+        if (value.length > MAX_LINES) return { ok: false, message: 'Tối đa ' + MAX_LINES + ' tuyến đồ.' };
+        const seen = new Set();
+        const lines = [];
+        for (const item of value) {
+          if (!item || typeof item !== 'object') return { ok: false, message: 'Danh sách tuyến đồ không hợp lệ.' };
+          const name = tidyLine(item.name);
+          if (!name) return { ok: false, message: 'Tên tuyến đồ không được để trống.' };
+          if (name.length > MAX_LINE_NAME) return { ok: false, message: 'Tên tuyến đồ dài tối đa ' + MAX_LINE_NAME + ' ký tự.' };
+          const key = name.toLowerCase();
+          if (key === UNSORTED.toLowerCase()) return { ok: false, message: '"' + UNSORTED + '" là mục có sẵn, không thêm hay đổi tên.' };
+          if (seen.has(key)) return { ok: false, message: 'Tên tuyến "' + name + '" bị trùng.' };
+          seen.add(key);
+          lines.push({ name, hidden: Boolean(item.hidden) });
+        }
+        return { ok: true, lines };
+      }
+
+      function resolveLines(state) {
+        const settings = state && typeof state === 'object' ? state.settings : null;
+        const stored = settings && Array.isArray(settings.lines) ? settings.lines : null;
+        const seen = new Set();
+        const lines = [];
+        const add = (value, hidden) => {
+          const name = tidyLine(value);
+          const key = name.toLowerCase();
+          if (!name || name.length > MAX_LINE_NAME || key === UNSORTED.toLowerCase() || seen.has(key)) return;
+          seen.add(key);
+          lines.push({ name, hidden });
+        };
+        if (stored) {
+          for (const item of stored) if (item && typeof item === 'object') add(item.name, Boolean(item.hidden));
+        } else {
+          for (const name of DEFAULT_LINES) add(name, false);
+        }
+        const products = state && Array.isArray(state.products) ? state.products : [];
+        for (const product of products) if (product && typeof product === 'object') add(product.line, false);
+        return lines;
+      }
+
+      function renameLine(state, from, to) {
+        const current = resolveLines(state);
+        const index = current.findIndex((line) => line.name === from);
+        if (index < 0) return { ok: false, message: 'Không tìm thấy tuyến này.' };
+        const check = cleanLines(current.map((line, i) => (i === index ? { name: to, hidden: line.hidden } : line)));
+        if (!check.ok) return check;
+        const name = check.lines[index].name;
+        const products = (state && Array.isArray(state.products) ? state.products : [])
+          .map((product) => (product && product.line === from ? { ...product, line: name } : product));
+        return { ok: true, lines: check.lines, products };
+      }
+
+      function visibleLineNames(lines) {
+        return lines.filter((line) => !line.hidden).map((line) => line.name);
+      }
+
+      // Fills the "Tuyến đồ" select of the add-product form from this shop's visible lines.
+      function fillLineSelect() {
+        const select = document.getElementById('prod-line');
+        select.textContent = '';
+        const options = [[UNSORTED, '✨ Để AI tự xếp tuyến đồ'], ...visibleLineNames(resolveLines(state)).map((name) => [name, name])];
+        for (const [value, label] of options) {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          select.appendChild(option);
+        }
+      }
+
+      function canEditLines() {
+        if (cloud && cloudRole === 'viewer') { showToast('Tài khoản này chỉ xem.', 'error'); return false; }
+        return true;
+      }
+
+      function commitLines(lines, products) {
+        state.settings.lines = lines;
+        if (products) state.products = products;
+        saveState();
+        renderLineManager();
+        renderVault();
+      }
+
+      function renderLineManager() {
+        const list = document.getElementById('line-manager-list');
+        if (!list) return;
+        const lines = resolveLines(state);
+        const readOnly = cloud && cloudRole === 'viewer' ? ' readonly' : '';
+        list.innerHTML = lines.map((line, i) => {
+          const count = state.products.filter((p) => p.line === line.name).length;
+          return `
+            <div class="flex items-center gap-2">
+              <input type="text" value="${escapeHtml(line.name)}" maxlength="${MAX_LINE_NAME}" aria-label="Tên tuyến" onchange="renameLineAt(${i}, this.value)"${readOnly}
+                class="min-w-0 flex-1 min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm ${line.hidden ? 'bg-slate-100 text-slate-400' : 'bg-white text-slate-900'}" />
+              <span class="shrink-0 text-[10px] text-slate-400">${count} món</span>
+              <button type="button" data-write onclick="toggleLineHidden(${i})" class="shrink-0 min-h-[44px] min-w-[56px] rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-600">${line.hidden ? 'Hiện' : 'Ẩn'}</button>
+            </div>`;
+        }).join('') || '<p class="text-xs text-slate-500">Chưa có tuyến nào. Thêm tuyến đầu tiên bên dưới.</p>';
+      }
+
+      window.addLineFromForm = function (e) {
+        e.preventDefault();
+        if (!canEditLines()) return;
+        const input = document.getElementById('line-add-input');
+        const result = cleanLines([...resolveLines(state), { name: input.value, hidden: false }]);
+        if (!result.ok) { showToast(result.message, 'error'); return; }
+        input.value = '';
+        commitLines(result.lines);
+        showToast('Đã thêm tuyến đồ.');
+      };
+
+      window.renameLineAt = function (index, value) {
+        const lines = resolveLines(state);
+        const from = lines[index] && lines[index].name;
+        if (!from || tidyLine(value) === from) { renderLineManager(); return; }
+        if (!canEditLines()) { renderLineManager(); return; }
+        const result = renameLine(state, from, value);
+        if (!result.ok) { showToast(result.message, 'error'); renderLineManager(); return; }
+        if (activeVaultLine === from) activeVaultLine = result.lines[index].name;
+        commitLines(result.lines, result.products);
+        showToast('Đã đổi tên tuyến. Bài đã lên lịch giữ tên cũ.');
+      };
+
+      window.toggleLineHidden = function (index) {
+        if (!canEditLines()) return;
+        const lines = resolveLines(state);
+        if (!lines[index]) return;
+        lines[index] = { ...lines[index], hidden: !lines[index].hidden };
+        commitLines(lines);
+      };
 
       // ==================== HELPERS ====================
       // The shop's price formula (also used by tests): VND cost = raw (VND) or raw * rate (CNY);
@@ -1673,18 +1827,19 @@ window.CODI_CLOUD = {
         document.getElementById('header-shop-subtitle').textContent = state.settings.shopName || 'Tiệm Đồ Tối Giản';
         document.getElementById('vault-count-label').textContent = `${state.products.length} sản phẩm sẵn sàng lên bài`;
 
-        const lines = ['Tất cả', 'Tuyến Đi Làm', 'Tuyến Cafe Cuối Tuần', 'Tuyến Tối Giản', 'Chưa phân loại'];
+        vaultChips = ['Tất cả', ...visibleLineNames(resolveLines(state)), UNSORTED];
+        if (!vaultChips.includes(activeVaultLine)) activeVaultLine = 'Tất cả';
         const chipsEl = document.getElementById('vault-filter-chips');
-        chipsEl.innerHTML = lines.map((line) => {
+        chipsEl.innerHTML = vaultChips.map((line, chipIndex) => {
           const active = activeVaultLine === line;
           const count = line === 'Tất cả' ? state.products.length : state.products.filter((p) => p.line === line).length;
           return `
-            <button type="button" onclick="setVaultFilter('${line}')" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+            <button type="button" onclick="setVaultFilterAt(${chipIndex})" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
               active
                 ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                 : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
             }">
-              ${line} <span class="opacity-70 ml-0.5">(${count})</span>
+              ${escapeHtml(line)} <span class="opacity-70 ml-0.5">(${count})</span>
             </button>
           `;
         }).join('');
@@ -1709,7 +1864,7 @@ window.CODI_CLOUD = {
             <div class="relative h-36 bg-slate-100 overflow-hidden">
               <img src="${escapeHtml(safeImageSrc(p.image))}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" />
               <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-extrabold ${
-                p.line === 'Chưa phân loại'
+                p.line === UNSORTED
                   ? 'bg-amber-100 text-amber-800'
                   : 'bg-white/90 backdrop-blur-xs text-slate-800 shadow-xs'
               }">${escapeHtml(p.line)}</span>
@@ -1726,8 +1881,9 @@ window.CODI_CLOUD = {
         `).join('');
       }
 
-      window.setVaultFilter = function (line) {
-        activeVaultLine = line;
+      window.setVaultFilterAt = function (index) {
+        if (!vaultChips[index]) return;
+        activeVaultLine = vaultChips[index];
         renderVault();
       };
 
@@ -1738,6 +1894,7 @@ window.CODI_CLOUD = {
         tempUploadedImage = '';
         tempUploadedFile = null;
         tempUploaded = null;
+        fillLineSelect();
         document.getElementById('add-product-form').reset();
         document.getElementById('upload-preview-img').classList.add('hidden');
         document.getElementById('upload-placeholder').classList.remove('hidden');
@@ -1846,7 +2003,7 @@ window.CODI_CLOUD = {
           const name = document.getElementById('prod-name');
           if (!name.value.trim() && analysis.ten_mon) name.value = analysis.ten_mon;
           const line = document.getElementById('prod-line');
-          if (line.value === 'Chưa phân loại' && analysis.tuyen_do) line.value = analysis.tuyen_do;
+          if (line.value === UNSORTED && analysis.tuyen_do && [...line.options].some((o) => o.value === analysis.tuyen_do)) line.value = analysis.tuyen_do;
           const notes = document.getElementById('prod-notes');
           if (!notes.value.trim()) {
             notes.value = [
@@ -2045,11 +2202,12 @@ window.CODI_CLOUD = {
         }, 1000);
 
         setTimeout(() => {
-          state.products.forEach((p) => {
-            if (p.line === 'Chưa phân loại') {
-              p.line = 'Tuyến Tối Giản';
-            }
-          });
+          const fallbackLine = visibleLineNames(resolveLines(state))[0];
+          if (fallbackLine) {
+            state.products.forEach((p) => {
+              if (p.line === UNSORTED) p.line = fallbackLine;
+            });
+          }
 
           const pA = state.products[0];
           const pB = state.products[Math.min(1, state.products.length - 1)];
@@ -2697,6 +2855,7 @@ window.CODI_CLOUD = {
         document.getElementById('toggle-threads').checked = !!s.channels.Threads;
         document.getElementById('toggle-fb').checked = !!s.channels.FB;
         updateChannelStatusLabels();
+        renderLineManager();
 
         // Style chips
         document.getElementById('set-style-chips').innerHTML = ALL_STYLES.map((st) => {

@@ -214,9 +214,12 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     const stored = store().getItem(ACTIVE_WORKSPACE_KEY);
     return list.find((w) => w.id === stored) ?? null;
   }
-  async function requireWorkspace() {
+  async function requireWorkspace(expectedId) {
     const w = await activeWorkspace();
     if (!w) throw new OrdersApiError('NO_WORKSPACE', MESSAGES.NO_WORKSPACE);
+    if (expectedId && w.id !== expectedId) {
+      throw new OrdersApiError('WORKSPACE_CHANGED', 'Shop đã thay đổi ở tab khác. Hãy chọn lại shop hoặc tải lại trang.');
+    }
     return w;
   }
 
@@ -305,14 +308,14 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
       .order('created_at', { ascending: true }));
     return (data ?? []).map(({ orders, ...r }) => ({ ...r, order: orders ?? null }));
   }
-  async function getSettings() {
-    const w = await requireWorkspace();
+  async function getSettings(expectedId) {
+    const w = await requireWorkspace(expectedId);
     const { data } = await query((await getClient()).from('shop_settings').select('shop_name,shop_phone,bank_id,bank_number,bank_owner,deposit_policy,default_deposit_pct,telegram_chat_id').eq('workspace_id', w.id).maybeSingle());
     return data ?? {};
   }
   // fx_rates is readable by any signed-in user; overrides are per shop. Both as {CODE: vndPerUnit}.
-  async function getFxData() {
-    const w = await requireWorkspace();
+  async function getFxData(expectedId) {
+    const w = await requireWorkspace(expectedId);
     const c = await getClient();
     const [r, o] = await Promise.all([
       query(c.from('fx_rates').select('code,vnd_per_unit')),

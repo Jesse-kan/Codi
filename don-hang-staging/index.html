@@ -103,9 +103,15 @@
     .toast { background:var(--ink); color:#fff; padding:12px 14px; border-radius:12px; font-size:14px; font-weight:600; pointer-events:auto; overflow-wrap:anywhere; }
     .toast.error { background:#7f1d1d; }
     .toast.ok { background:#14532d; color:#fff; }
-    .fxlist { display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto; }
-    .fxitem { text-align:left; min-height:44px; padding:6px 12px; border-radius:12px; border:1px solid var(--line); background:#fff; cursor:pointer; display:flex; justify-content:space-between; gap:8px; min-width:0; }
-    .fxitem[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); }
+    .fx-row { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 3fr); gap:6px 10px; padding:12px 0; border-bottom:1px solid var(--line); }
+    .fx-caption, .fx-note { grid-column:1 / -1; }
+    .fx-caption strong { margin-right:6px; }
+    .fx-row .input { min-width:0; padding-inline:8px; }
+    .fx-row input { text-align:right; font-variant-numeric:tabular-nums; }
+    .fx-row select:has(option[value="fixed"]:checked) { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-dark); }
+    #fx-status { color:var(--ok); }
+    #fx :is(#fx-status,#fx-error):empty { display:none; }
+    @media (max-width:360px) { .fx-row { grid-template-columns:1fr 1fr; } }
 
     .back { align-self:flex-start; }
     .banner { background:#fef2f2; border:1px solid #fecaca; color:#7f1d1d; border-radius:14px; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
@@ -250,10 +256,11 @@
   <script type="module">
     import * as api from './orders-api.mjs';
     import {
-      esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, parseRateInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage, checkRowHtml,
+      esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage, checkRowHtml,
     } from './view.mjs';
     import { applyDraft, needsTarget, needsSummary, shrinkImageFile, FREE_TIER_NOTICE, PAID_TIER_NOTICE } from './ai-draft.mjs';
     import { BANK_BINS } from '../shared/money.mjs';
+    import { mountFxSettings } from './fx-settings.mjs';
     import { sortedCurrencies, effectiveRate } from '../shared/fx.mjs';
     import {
       LEGACY_ORDERS_KEY, LEGACY_SETTINGS_KEY, legacyToImport, parseLegacyText, parseLegacyStorage, prepareImages, importSummary, serverWarningText, skippedReasonText,
@@ -408,7 +415,9 @@
     async function renderEditor(id, tk) {
       screen.innerHTML = '<p class="empty">Đang tải...</p>';
       const isNew = id === 'moi';
-      const [fx, cfg] = await Promise.all([api.getFxData(), api.getSettings()]);
+      const workspaceId = S.ws.id;
+      const [fx, cfg] = await Promise.all([api.getFxData(workspaceId), api.getSettings(workspaceId)]);
+      if (tk !== S.nav) return;
       let order = null, form;
       if (isNew) {
         const all = await api.listOrders();
@@ -416,7 +425,7 @@
         const eff = effectiveRate(form.currency, fx.rates, fx.overrides);
         form.rate = eff ? formatRateInput(eff.vndPerUnit) : '';
       } else {
-        order = await api.getOrder(id);
+        order = await api.getOrder(id, workspaceId);
         if (!order) {
           if (tk !== S.nav) return;
           showHero('Không tìm thấy đơn', 'Đơn này không tồn tại hoặc không thuộc shop đang chọn.', '<a class="btn btn-ghost" href="#/don-hang">Về danh sách đơn</a>');
@@ -772,6 +781,23 @@
       if ($('ed-reports')) $('ed-reports').addEventListener('click', (e) => { if (guardDirty()) return; onReportClick(e); });
       box.addEventListener('click', onMoreClick);
     }
+    // Keep the current batch together when following links or switching shops.
+    document.addEventListener('click', (ev) => {
+      const fx = $('fx');
+      const target = ev.target.closest?.('a[href], #btn-switch, #btn-signout');
+      if (!target || ev.defaultPrevented || target.target || fx?.dataset.dirty !== 'true' ||
+          target.getAttribute('href') === location.hash) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (fx.dataset.saving === 'true') { toast('Đang lưu tỷ giá. Vui lòng đợi.', 'info'); return; }
+      askConfirm({ title: 'Bỏ thay đổi tỷ giá?', text: 'Các tỷ giá chưa lưu sẽ bị mất khi rời trang.', ok: 'Bỏ thay đổi' })
+        .then(yes => {
+          if (!yes || !fx.isConnected || !target.isConnected) return;
+          fx.dataset.dirty = 'false';
+          target.click();
+        });
+    }, true);
+
     // Leaving the editor with unsaved edits: ask in an in-page dialog (links), native prompt for tab close.
     // The browser Back button is not intercepted (deferred).
     document.addEventListener('click', (ev) => {
@@ -783,7 +809,7 @@
       askConfirm({ title: 'Bỏ thay đổi chưa lưu?', text: 'Bạn đã sửa đơn nhưng chưa bấm lưu. Rời trang này sẽ mất các chỉnh sửa đó.', ok: 'Rời trang' })
         .then((yes) => { if (yes) { E.dirty = false; if (href.startsWith('#')) location.hash = href; else location.href = href; } });
     }, true);
-    window.addEventListener('beforeunload', (ev) => { if (E.dirty) { ev.preventDefault(); ev.returnValue = ''; } });
+    window.addEventListener('beforeunload', (ev) => { if (E.dirty || $('fx')?.dataset.dirty === 'true') { ev.preventDefault(); ev.returnValue = ''; } });
     function guardDirty() {
       if (!E.dirty) return false;
       toast('Bạn có thay đổi chưa lưu. Hãy bấm "Lưu thay đổi" trước khi thực hiện thao tác này.', 'error');
@@ -1032,13 +1058,27 @@
     const PCTS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
     async function renderSettings(tk) {
       screen.innerHTML = '<p class="empty">Đang tải...</p>';
-      const [cfg, fx] = await Promise.all([api.getSettings(), api.getFxData()]);
+      const workspaceId = S.ws.id;
+      const [cfg, fx] = await Promise.all([api.getSettings(workspaceId), api.getFxData(workspaceId)]);
       if (tk !== S.nav) return;
       const banks = Object.keys(BANK_BINS);
       if (cfg.bank_id && !banks.includes(cfg.bank_id)) banks.unshift(cfg.bank_id);
       screen.innerHTML = `
+        <h2 class="section" style="margin-top:0" id="fx-heading">Cài đặt tỷ giá</h2>
+        <section class="card" id="fx" aria-labelledby="fx-heading">
+          <p class="small muted">Số đồng cho 1 đơn vị ngoại tệ. Chọn Cố định để giữ mức bạn nhập hoặc Tự động để dùng tỷ giá cập nhật.</p>
+          <p class="small muted">Chỉ áp dụng cho đơn mới của shop này. Bạn vẫn có thể sửa riêng từng đơn.</p>
+          <input id="fx-q" class="input" aria-label="Tìm ngoại tệ" type="search" autocomplete="off" placeholder="Tìm theo mã hoặc tên ngoại tệ" />
+          <div id="fx-list"></div>
+          <p id="fx-status" class="small" role="status"></p>
+          <p id="fx-error" class="err" role="alert"></p>
+          <div class="row">
+            <button type="button" class="btn btn-ghost" id="fx-reset">Hoàn tác</button>
+            <button type="button" class="btn btn-primary grow" id="fx-save">Lưu tỷ giá</button>
+          </div>
+        </section>
         <form id="form-settings" class="stack" novalidate>
-          <h2 class="section" style="margin-top:0">Thông tin shop</h2>
+          <h2 class="section">Thông tin shop</h2>
           <label class="field" for="s-name">Tên shop<input id="s-name" class="input" autocomplete="off" /></label>
           <label class="field" for="s-phone">Số điện thoại shop<input id="s-phone" class="input" inputmode="tel" autocomplete="off" /></label>
           <h2 class="section">Tài khoản nhận tiền</h2>
@@ -1055,19 +1095,6 @@
           <p id="settings-error" class="err" role="alert"></p>
           <button class="btn btn-primary" id="settings-save">Lưu cài đặt</button>
         </form>
-
-        <h2 class="section">Tỷ giá riêng của shop</h2>
-        <section class="card" id="fx">
-          <label class="field" for="fx-q">Tìm loại tiền<input id="fx-q" class="input" type="search" autocomplete="off" placeholder="CNY, USD, Nhân dân tệ..." /></label>
-          <div class="fxlist" id="fx-list" role="group" aria-label="Danh sách tiền tệ"></div>
-          <div id="fx-edit" class="stack hidden">
-            <h3 id="fx-title"></h3>
-            <p class="muted small" id="fx-auto"></p>
-            <label class="field" for="fx-val">Tỷ giá riêng (đ cho 1 đơn vị) — để trống để dùng tỷ giá tự động<input id="fx-val" class="input" inputmode="decimal" autocomplete="off" /></label>
-            <p id="fx-error" class="err" role="alert"></p>
-            <button type="button" class="btn btn-primary" id="fx-save">Lưu tỷ giá</button>
-          </div>
-        </section>
 
         <h2 class="section">Chuyển đơn từ app cũ</h2>
         <section class="card" id="import">
@@ -1132,44 +1159,10 @@
         } catch (ex) { msg.className = 'err small'; msg.textContent = errText(ex); }
       }));
 
-      // ---- fx overrides
-      let picked = null;
-      const fmtRate = (n) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 4 });
-      function drawFxList() {
-        const list = sortedCurrencies($('fx-q').value).slice(0, 25);
-        $('fx-list').innerHTML = list.length ? list.map((c) =>
-          `<button type="button" class="fxitem" data-code="${esc(c.code)}" aria-pressed="${picked === c.code}"><strong>${esc(c.code)}${fx.overrides[c.code] ? ' •' : ''}</strong><span class="muted small">${esc(c.name)}</span></button>`).join('')
-          : '<p class="muted small">Không tìm thấy loại tiền nào.</p>';
-      }
-      function pick(code) {
-        picked = code;
-        const cur = sortedCurrencies(code).find((c) => c.code === code);
-        $('fx-edit').classList.remove('hidden');
-        $('fx-title').textContent = `${code} — ${cur ? cur.name : ''}`;
-        const eff = effectiveRate(code, fx.rates, fx.overrides);
-        $('fx-auto').textContent = fx.rates[code] ? `Tỷ giá tự động: ${fmtRate(fx.rates[code])}đ${fx.overrides[code] ? ` · đang dùng tỷ giá riêng ${fmtRate(fx.overrides[code])}đ` : ''}`
-          : (code === 'VND' ? 'VND luôn bằng 1.' : 'Chưa có tỷ giá tự động cho loại tiền này.');
-        void eff;
-        $('fx-val').value = fx.overrides[code] ? formatRateInput(fx.overrides[code]) : '';
-        $('fx-error').textContent = '';
-        $('fx-save').disabled = code === 'VND';
-        drawFxList();
-      }
-      drawFxList();
-      $('fx-q').addEventListener('input', drawFxList);
-      $('fx-list').addEventListener('click', (e) => { const b = e.target.closest('.fxitem'); if (b) pick(b.dataset.code); });
-      $('fx-save').addEventListener('click', (e) => busy(e.currentTarget, async () => {
-        const err = $('fx-error'); err.textContent = '';
-        const raw = $('fx-val').value.trim();
-        let val = null;
-        if (raw !== '') { val = parseRateInput(raw); if (val === null) { err.textContent = 'Tỷ giá không hợp lệ. Ví dụ: 25.400 hoặc 0,15 (dấu chấm ngăn nghìn, dấu phẩy thập phân).'; return; } }
-        try {
-          await api.setFxOverride({ workspaceId: S.ws.id, code: picked, vndPerUnit: val });
-          if (val === null) delete fx.overrides[picked]; else fx.overrides[picked] = val;
-          toast(val === null ? `Đã bỏ tỷ giá riêng của ${picked}.` : `Đã lưu tỷ giá riêng của ${picked}.`, 'ok');
-          pick(picked);
-        } catch (ex) { err.textContent = errText(ex); toast(errText(ex), 'error'); }
-      }));
+      mountFxSettings($('fx'), {
+        fx, workspaceId, write: api.setFxOverride, toast,
+        current: () => tk === S.nav && S.ws?.id === workspaceId,
+      });
       // ---- import from the old app (localStorage of this browser, or a backup .json)
       // `importing` and the last result live at module level: leaving and returning to Cài đặt (or the re-render
       // after filling shop info) must neither start a second run nor lose the result.
@@ -1203,7 +1196,7 @@
         let mapped, imgWarn = [], imgFailed = [];
         try {
           showImport([{ text: `Đang đọc ${parsed.orders.length} đơn...`, cls: 'muted' }]);
-          const fx = await api.getFxData(); sameShop();
+          const fx = await api.getFxData(wsId); sameShop();
           mapped = legacyToImport(parsed.orders, parsed.settings, { autoRates: { ...fx.rates, ...fx.overrides } });
           if (mapped.orders.some((o) => o.items.some((i) => i.image))) {
             const prep = await prepareImages(mapped.orders, {
@@ -1219,11 +1212,11 @@
             try { res = await importWithDuplicateRetry(mapped.orders, (orders) => api.importLegacyOrders({ workspaceId: wsId, orders })); }
             catch (ex) { failure = ex; res = { notes: [], ...(ex.partial || { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] }) }; }
           }
-          let shopNote = null, shopWarn = [], refill = false;
+          let shopNote = null, shopWarn = [], refill = null;
           if (!failure && Object.keys(mapped.settings).length) {
             try {
               sameShop();
-              const cfg = await api.getSettings(); sameShop();
+              const cfg = await api.getSettings(wsId); sameShop();
               const cand = {};
               for (const k of ['shop_name', 'shop_phone', 'deposit_policy']) if (!cfg[k] && mapped.settings[k]) cand[k] = mapped.settings[k];
               if (!cfg.bank_number) for (const k of ['bank_id', 'bank_number', 'bank_owner']) if (mapped.settings[k]) cand[k] = mapped.settings[k];
@@ -1232,7 +1225,7 @@
               if (Object.keys(v.fill).length) {
                 await api.saveSettings({ workspaceId: wsId, settings: v.fill });
                 if (v.fill.shop_name && S.ws && S.ws.id === wsId) { S.ws = { ...S.ws, shopName: v.fill.shop_name }; setShopName(v.fill.shop_name); }
-                shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = true;
+                shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = v.fill;
               }
             } catch { shopNote = 'Chưa bổ sung được thông tin shop từ app cũ, bạn có thể nhập tay ở phần trên.'; }
           }
@@ -1244,7 +1237,14 @@
           parts.push({ title: 'Đơn chưa chuyển được', list: [...reasons.map(skippedReasonText), ...imgFailed.map(imageFailureText)] });
           parts.push({ title: 'Đã điều chỉnh khi chuyển', list: [...mapped.warnings, ...imgWarn, ...(res.notes || []), ...shopWarn, ...(res.warnings || []).map(serverWarningText)] });
           showImport(parts);
-          if (refill && $('form-settings')) await renderSettings(S.nav); // form shows the imported values, so "Lưu cài đặt" cannot wipe them
+          // Refresh only fields filled by this import. Rebuilding the whole page drops FX drafts.
+          if (refill && S.ws?.id === wsId && $('form-settings')) {
+            const fields = { shop_name: 's-name', shop_phone: 's-phone', deposit_policy: 's-policy',
+              bank_id: 's-bank', bank_number: 's-acc', bank_owner: 's-owner' };
+            for (const [key, id] of Object.entries(fields)) {
+              if (key in refill) v(id, refill[key]);
+            }
+          }
           toast(failure ? 'Chuyển đơn bị gián đoạn, xem chi tiết bên dưới.' : `Đã chuyển ${res.inserted} đơn.`, failure ? 'error' : 'ok');
         } catch (ex) {
           showImport([{ text: errText(ex), cls: 'err' }]);

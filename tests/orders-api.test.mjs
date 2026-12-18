@@ -473,3 +473,28 @@ test('uploadOrderImage: bucket refusals (size/mime) are IMAGE_REJECTED, network 
   assert.equal(await code({ message: 'Internal error', statusCode: '500' }), 'UPLOAD_FAILED');
   assert.equal(await code({ message: 'Invalid JWT', statusCode: '401' }), 'UPLOAD_FAILED');
 });
+
+test('a different shop selected in another tab cannot supply rates or settings to this tab', async () => {
+  const data = [{ workspace_id: WS1, shop_name: 'A' }, { workspace_id: WS2, shop_name: 'B' }];
+  const c = fakeClient({ rpc: { my_workspaces: { data, error: null } } });
+  const a = api(c, memStorage({ codi_active_workspace: WS2 }));
+  for (const read of [a.getFxData, a.getSettings]) {
+    await assert.rejects(read(WS1), { code: 'WORKSPACE_CHANGED' });
+  }
+  assert.equal(c.log.length, 0);
+  await a.getFxData(WS2);
+  assert.ok(c.log.find(t => t.table === 'fx_overrides').calls.some(
+    ([op, field, value]) => op === 'eq' && field === 'workspace_id' && value === WS2));
+});
+
+test('getOrder filters the linked order and its history to the shop supplying FX rates', async () => {
+  const data = [{ id: 'other', workspace_id: WS2 }];
+  const onlyMatching = calls => ({
+    data: calls.some(([op, field, id]) => op === 'eq' && field === 'workspace_id' && id === WS1)
+      ? null : data[0], error: null,
+  });
+  const c = fakeClient({ tables: { orders: onlyMatching } });
+  assert.equal(await api(c).getOrder('other', WS1), null);
+  assert.ok(c.log.find(t => t.table === 'order_activity').calls.some(
+    ([op, field, id]) => op === 'eq' && field === 'workspace_id' && id === WS1));
+});

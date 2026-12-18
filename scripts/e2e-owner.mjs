@@ -49,13 +49,18 @@ export const todayCounts = async () => S().counts;
 export const listOrdersToCheck = async () => S().toCheck ?? { today: '2026-12-16', items: [], noDeadline: 0 };
 export const listOpenReports = async () => S().reports.filter((r) => !S().dismissed?.includes(r.id));
 export const getSettings = async () => S().settings;
-export const getFxData = async () => S().fx;
+export const getFxData = async () => structuredClone(S().fx);
 export const subscribe = async () => () => {};
 export const dismissReport = async (a) => { log('dismissReport', a); (S().dismissed ??= []).push(a.reportId); };
 export const confirmDeposit = async (a) => { log('confirmDeposit', a); if (S().floor) throw new FloorError({ shortBy: S().floor }); };
 export const confirmSettlement = async (a) => { log('confirmSettlement', a); };
 export const saveSettings = async (a) => { log('saveSettings', a); Object.assign(S().settings, a.settings); };
-export const setFxOverride = async (a) => { log('setFxOverride', a); };
+export const setFxOverride = async (a) => { log('setFxOverride', a);
+  if (S().noFxReceipt === a.code) return null;
+  if (S().failFx === a.code) throw new Error('Lỗi kết nối');
+  if (a.vndPerUnit === null) delete S().fx.overrides[a.code];
+  else S().fx.overrides[a.code] = a.vndPerUnit;
+  return { code: a.code, vnd_per_unit: a.vndPerUnit }; };
 export const telegramTest = async (id) => { log('telegramTest', id); };
 export const getOrder = async (id) => { log('getOrder', id); const d = S().details?.[id]; return d ? JSON.parse(JSON.stringify(d)) : null; };
 export const saveOrder = async (a) => { log('saveOrder', a);
@@ -96,13 +101,13 @@ const data = () => ({
   },
   reports: [{ id: 'r1', kind: 'deposit', amount: 1250000, status: 'open', order: { id: 'o2', order_code: 'CD-002', customer_name: 'Hương Trà', version: 4 } }],
   details: {
-    o1: { id: 'o1', order_code: 'CD-001', customer_name: XSS, customer_phone: '0901234567', eta: '7-10 ngày', notes: 'giao giờ HC', policy: 'Cọc 50%', currency: 'CNY', exchange_rate: 3650, rate_locked: false,
+    o1: { ordered_at: '2025-12-14', id: 'o1', order_code: 'CD-001', customer_name: XSS, customer_phone: '0901234567', eta: '7-10 ngày', notes: 'giao giờ HC', policy: 'Cọc 50%', currency: 'CNY', exchange_rate: 3650, rate_locked: false,
       sale_price: 776500, profit: 10000, deposit_pct: 50, vn_ship: null, status: 'pending', tracking_step: 0, version: 1, customer_token: 'TOKEN-ABC',
       items: [{ name: 'Áo khoác', variant: 'đen M', qty: 2, unit_price: 100, ship_fee: 10, fee_type: 'vnd', fee_val: 5000 }],
       tracking: [{ leg: 'cn', code: 'SF123', carrier: 'SF' }], payments: [],
       open_reports: [{ id: 'r9', kind: 'deposit', amount: 400000, status: 'open' }],
       activity: [{ actor_label: 'Mai', action: 'created', at: iso(30) }, { actor_label: 'Linh', action: 'step_changed', detail: { from: 1, to: 2 }, at: iso(10) }] },
-    o2: { id: 'o2', order_code: 'CD-002', customer_name: 'Hương Trà', currency: 'CNY', exchange_rate: 3650, rate_locked: true, sale_price: 2500000, profit: 0, deposit_pct: 50, vn_ship: null,
+    o2: { ordered_at: '2025-12-14', id: 'o2', order_code: 'CD-002', customer_name: 'Hương Trà', currency: 'CNY', exchange_rate: 3650, rate_locked: true, sale_price: 2500000, profit: 0, deposit_pct: 50, vn_ship: null,
       status: 'deposited', tracking_step: 2, version: 4, customer_token: 'TOKEN-TWO',
       items: [{ name: 'Giày', qty: 1, unit_price: 600, ship_fee: 0, fee_type: 'pct', fee_val: 10 }], tracking: [],
       payments: [{ kind: 'deposit', amount: 1250000, confirmed_at: iso(60 * 30) }], open_reports: [], activity: [{ actor_label: 'Linh', action: 'deposit_confirmed', at: iso(60 * 30) }] },
@@ -140,6 +145,48 @@ const noHScroll = (page) => page.evaluate(() => ({ sw: document.documentElement.
 const calls = (page) => page.evaluate(() => window.__calls ?? []);
 
 try {
+  {
+    const sample = data();
+    sample.workspaces[0].shopName = 'Shop mẫu';
+    sample.fx.rates.KRW = 18.4;
+    const { ctx, page, pageErrors } = await open(sample, '#/cai-dat');
+    await page.waitForSelector('#fx-CNY');
+    await page.screenshot({ path: path.join(SHOTS, 'ty-gia.png') });
+    await page.fill('#fx-CNY', '3950');
+    await page.click('.tab[data-tab="don-hang"]');
+    await page.waitForSelector('#dlg-ask[open]', { timeout: 3000 });
+    await page.click('#ask-cancel');
+    check('fx unsaved edits survive cancelled navigation', await page.inputValue('#fx-CNY') === '3950');
+    await page.evaluate(() => { window.__STUB.noFxReceipt = 'CNY'; });
+    await page.click('#fx-save');
+    check('fx an empty RPC receipt never counts as success', /CNY/.test(await page.innerText('#fx-error')) &&
+      await page.isEnabled('#fx-save'));
+    await page.evaluate(() => { window.__STUB.noFxReceipt = null; });
+    await page.fill('#fx-q', 'EUR');
+    await page.selectOption('#mode-EUR', 'fixed');
+    await page.fill('#fx-EUR', '28000');
+    await page.fill('#fx-q', '');
+    await page.click('#fx-save');
+    await page.waitForSelector('#fx-status:not(:empty)');
+    check('fx non-pinned override remains visible', await page.inputValue('#fx-EUR') === '28000');
+    await page.evaluate(() => { location.hash = '#/don/moi'; });
+    await page.waitForSelector('#ed-rate');
+    check('fx new order uses newly saved default', await page.inputValue('#ed-rate') === '3950');
+    await page.fill('#ed-rate', '4100');
+    await page.fill('[data-it="0"][data-f="unitPrice"]', '100');
+    await page.fill('[data-it="0"][data-f="name"]', 'Áo');
+    await page.click('#ed-save');
+    await page.waitForSelector('#ed-more');
+    check('fx custom rate saved on just one order', (await calls(page)).find(([name]) => name === 'saveOrder')[1].order.exchange_rate === 4100);
+    await page.evaluate(() => { location.hash = '#/don/moi'; });
+    await page.waitForFunction(() => document.querySelector('#ed-rate')?.value === '3950');
+    check('fx per-order edit leaves shop rate alone', await page.evaluate(() => window.__STUB.fx.overrides.CNY === 3950));
+    await page.evaluate(() => { location.hash = '#/don/o1'; });
+    await page.waitForFunction(() => document.querySelector('[data-f="orderCode"]')?.value === 'CD-001');
+    check('fx existing order keeps historic rate', await page.inputValue('#ed-rate') === '3650');
+    check('no fx page errors', !pageErrors.length, pageErrors.join(', '));
+    await ctx.close();
+  }
   // ---- main flow: one shop
   {
     const { ctx, page, pageErrors } = await open(data());
@@ -165,7 +212,7 @@ try {
     await page.evaluate(() => { window.__STUB.floor = 15000; });
     await page.click('#confirm-submit');
     await page.waitForFunction(() => /thiếu/.test(document.getElementById('confirm-error').textContent));
-    check('FloorError text', (await page.textContent('#confirm-error')) === 'Khách chuyển thiếu 15.000đ để đủ cọc 50%', await page.textContent('#confirm-error'));
+    check('FloorError text', (await page.textContent('#confirm-error')) === 'Khách chuyển thiếu 15.000đ để đủ cọc tối thiểu 10%', await page.textContent('#confirm-error'));
     check('copy-message button visible', await page.isVisible('#confirm-copy'));
     await page.screenshot({ path: path.join(SHOTS, 'xac-nhan-thieu.png') });
     await page.keyboard.press('Escape');
@@ -220,31 +267,39 @@ try {
     await page.click('#settings-save');
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'saveSettings'));
     check('saveSettings called with workspace id from the shop list', (await calls(page)).find((c) => c[0] === 'saveSettings')[1].workspaceId === 'w1');
+    const writes = async () => (await calls(page)).filter(([name]) => name === 'setFxOverride').map(([,args]) => args);
+    check('fx table shows pinned currencies immediately', await page.locator('#fx-CNY').count() === 1 && await page.locator('#fx-KRW').count() === 1);
+    await page.waitForSelector('#fx-CNY', {timeout: 3000});
+    check('fx shows automatic and fixed rates', (await page.inputValue('#fx-USD')) === '25400' &&
+      (await page.inputValue('#fx-CNY')) === '3650' && (await page.inputValue('#fx-JPY')) === '165,5');
+    await page.fill('#fx-CNY', '3.950');
+    await page.selectOption('#mode-USD', 'fixed');
+    await page.fill('#fx-USD', '1,2,3');
     await page.fill('#fx-q', 'nhan dan');
-    await page.click('.fxitem[data-code="CNY"]');
-    check('fx shows auto rate and override', /3\.600/.test(await page.textContent('#fx-auto')) && (await page.inputValue('#fx-val')) === '3650');
-    await page.fill('#fx-val', '1,2,3');
+    check('fx search retains unsaved edits', (await page.inputValue('#fx-CNY')) === '3.950');
     await page.click('#fx-save');
-    check('malformed fx rate rejected in Vietnamese', /không hợp lệ/.test(await page.textContent('#fx-error')) && !(await calls(page)).some((c) => c[0] === 'setFxOverride'));
-    await page.fill('#fx-val', '25.400,5');
+    check('fx invalid hidden row stops whole save', /USD/.test(await page.textContent('#fx-error')) && !(await writes()).length);
+    await page.fill('#fx-q', '');
+    await page.fill('#fx-USD', '25.400,5');
     await page.click('#fx-save');
-    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'setFxOverride'));
-    check('fx "25.400,5" saved as 25400.5', (await calls(page)).find((c) => c[0] === 'setFxOverride')[1].vndPerUnit === 25400.5);
-    await page.fill('#fx-val', '');
+    await page.waitForFunction(() => window.__calls.filter(([n]) => n === 'setFxOverride').length === 2);
+    const batch = await writes();
+    check('fx saves only changes to this shop', batch.every(x => x.workspaceId === 'w1') &&
+      batch.some(x => x.code === 'CNY' && x.vndPerUnit === 3950) && batch.some(x => x.code === 'USD' && x.vndPerUnit === 25400.5));
+    await page.selectOption('#mode-CNY', 'auto');
+    await page.selectOption('#mode-USD', 'auto');
+    await page.evaluate(() => { window.__STUB.failFx = 'USD'; });
     await page.click('#fx-save');
-    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'setFxOverride').length === 2);
-    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'setFxOverride'));
-    check('empty fx value removes override (null)', (await calls(page)).filter((c) => c[0] === 'setFxOverride')[1][1].vndPerUnit === null);
+    check('fx distinguishes partial failure', /USD/.test(await page.innerText('#fx-error')) &&
+      await page.inputValue('#fx-CNY') === '3600' && (await writes()).length === 4);
+    await page.evaluate(() => { window.__STUB.failFx = null; });
+    await page.click('#fx-save');
+    check('fx retries only failed removal', (await writes()).length === 5 &&
+      (await writes()).at(-1).code === 'USD' && (await writes()).at(-1).vndPerUnit === null);
     await page.fill('#s-tg', '-1001234567890');
     await page.click('#tg-test');
     await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'telegramTest'));
     check('Gửi tin thử saves chat then calls telegramTest', (await calls(page)).map((c) => c[0]).join().includes('setFxOverride,setFxOverride,saveSettings,telegramTest'));
-    await page.fill('#fx-q', 'JPY');
-    await page.click('.fxitem[data-code="JPY"]');
-    check('fractional override prefilled vi-VN', (await page.inputValue('#fx-val')) === '165,5', await page.inputValue('#fx-val'));
-    await page.click('#fx-save');
-    await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'setFxOverride').length === 3);
-    check('unchanged fractional override re-saves 165.5 without error', (await calls(page)).filter((c) => c[0] === 'setFxOverride')[2][1].vndPerUnit === 165.5 && (await page.textContent('#fx-error')) === '');
     const tgSave = (await calls(page)).filter((c) => c[0] === 'saveSettings').pop()[1];
     check('Gửi tin thử saves only telegram_chat_id', JSON.stringify(Object.keys(tgSave.settings)) === '["telegram_chat_id"]');
     check('no page errors', pageErrors.length === 0, pageErrors.join('; '));
@@ -281,9 +336,9 @@ try {
     check('VND forces rate 1 and disables the field', (await page.inputValue('#ed-rate')) === '1' && (await page.isDisabled('#ed-rate')));
     await page.selectOption('#ed-currency', 'CNY');
     check('back to CNY: prefilled again and enabled', (await page.inputValue('#ed-rate')) === '3650' && !(await page.isDisabled('#ed-rate')));
-    await page.fill('[data-f="depositPct"]', '49');
+    await page.fill('[data-f="depositPct"]', '9');
     await page.click('#ed-save');
-    check('deposit 49% rejected in Vietnamese', /50%/.test(await page.textContent('#ed-error')));
+    check('deposit 9% rejected in Vietnamese', /10%/.test(await page.textContent('#ed-error')));
     await page.click('[data-act="pct"][data-pct="70"]');
     check('70% pill sets the field and recomputes', (await page.inputValue('[data-f="depositPct"]')) === '70' && (await page.textContent('#sum-dep')) === '543.550đ');
     await page.click('[data-act="pct"][data-pct="50"]');
@@ -362,7 +417,7 @@ try {
     await page.evaluate(() => { window.__STUB.floor = 15000; });
     await page.click('#confirm-submit');
     await page.waitForFunction(() => /thiếu/.test(document.getElementById('confirm-error').textContent));
-    check('FloorError text in the editor dialog', (await page.textContent('#confirm-error')) === 'Khách chuyển thiếu 15.000đ để đủ cọc 50%' && await page.isVisible('#confirm-copy'));
+    check('FloorError text in the editor dialog', (await page.textContent('#confirm-error')) === 'Khách chuyển thiếu 15.000đ để đủ cọc tối thiểu 10%' && await page.isVisible('#confirm-copy'));
     await page.screenshot({ path: path.join(SHOTS, 'editor-floor.png') });
     await page.click('#confirm-copy');
     check('shortfall message copied', /còn thiếu 15\.000đ/.test(await page.evaluate(() => navigator.clipboard.readText())));
@@ -628,8 +683,10 @@ try {
     await page.click('.tab[data-tab="cai-dat"]');
     await page.waitForSelector('#imp-local');
     check('I6 setup: shop fields start empty', (await page.inputValue('#s-acc')) === '' && (await page.inputValue('#s-name')) === '');
+    await page.fill('#fx-CNY', '3980');
     await page.setInputFiles('#imp-file', file);
     await page.waitForFunction(() => document.getElementById('s-acc') && document.getElementById('s-acc').value === '99887766', null, { timeout: 15000 });
+    check('fx unsaved rates survive importing missing shop fields', await page.inputValue('#fx-CNY') === '3980');
     check('I6: form inputs show the imported shop info', (await page.inputValue('#s-name')) === 'Shop Cũ' && (await page.inputValue('#s-phone')) === '0909 111 222' && (await page.inputValue('#s-bank')) === 'MB' && (await page.inputValue('#s-owner')) === 'NGUYEN A' && (await page.inputValue('#s-policy')) === 'Cọc 50%');
     check('I6: header shows the imported shop name', (await page.textContent('#shop-name')) === 'Shop Cũ');
     check('I6: import result still visible after the re-render', /Đã chuyển 1 đơn/.test(await page.innerText('#imp-result')));

@@ -57,6 +57,9 @@ create table public.studio_inbox (
 alter table public.studio_inbox enable row level security;
 
 -- grants: authenticated has SELECT on studio_members only; service_role has ALL on all four tables.
+-- Local auth_stub grants ALL to new tables. Restore the existing tables' actual baseline first.
+revoke all on public.studio_members, public.studio_workspaces, public.studio_posts, public.studio_inbox
+  from anon, authenticated;
 grant select on public.studio_members to authenticated;
 
 -- RLS policies

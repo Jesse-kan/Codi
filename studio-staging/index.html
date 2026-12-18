@@ -120,6 +120,13 @@
     }
       body.role-viewer [data-write] { display: none !important; }
   </style>
+  <link rel="stylesheet" href="../shared/navigation.css">
+  <style>
+    #tab-settings>[data-skip], #studio-nav>[hidden], #settings-back[hidden] {display:none!important}
+    .post-nav {display:flex;gap:5px;background:#eaeaf3;border-radius:14px;padding:4px}
+    .post-nav button {flex:1;min-height:44px;font-size:14px;font-weight:650}
+    #tab-drafts .post-nav button:first-child,#tab-schedule .post-nav button:last-child{background:white;border-radius:11px;color:#5843cf}
+  </style>
 </head>
 <body>
 
@@ -136,13 +143,13 @@
           <i data-lucide="sparkles" class="w-4 h-4 text-white"></i>
         </div>
         <div class="min-w-0">
-          <h1 class="truncate text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">Codi Studio</h1>
+          <h1 class="truncate text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">CODI</h1>
           <p id="header-shop-subtitle" class="truncate text-[11px] font-medium text-slate-500 mt-0.5">Tiệm Đồ Tối Giản</p>
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1.5">
         <button type="button" id="shop-switcher-btn" onclick="openShopPicker()" aria-label="Chọn hoặc tạo shop" class="hidden items-center gap-1 min-h-[44px] min-w-0 max-w-[7rem] sm:max-w-[7.5rem] px-3 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition active:scale-95"><span id="shop-switcher-name" class="min-w-0 truncate"></span><span aria-hidden="true" class="shrink-0 text-slate-400">&#9662;</span></button>
-        <button type="button" onclick="switchTab('settings')" id="header-n8n-status" aria-label="Trạng thái đồng bộ. Mở Cài đặt" class="inline-flex shrink-0 items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
+        <button type="button" onclick="openPreferences()" id="header-n8n-status" aria-label="Trạng thái đồng bộ. Mở Cài đặt" class="inline-flex shrink-0 items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
           <span id="header-n8n-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
           <span id="header-n8n-text" class="hidden sm:inline">Chế độ Demo</span>
         </button>
@@ -192,6 +199,7 @@
 
     <!-- ==================== TAB 2: DUYỆT BÀI ==================== -->
     <section id="tab-drafts" class="tab-screen hidden p-4 space-y-4 animate-screen">
+      <div class="post-nav"><button onclick="switchTab('drafts')">Duyệt bài</button><button onclick="switchTab('schedule')">Lịch đăng</button></div>
       <!-- Screen Header -->
       <div class="flex items-center justify-between">
         <div>
@@ -220,6 +228,7 @@
 
     <!-- ==================== TAB 3: LỊCH ĐĂNG ==================== -->
     <section id="tab-schedule" class="tab-screen hidden p-4 space-y-4 animate-screen">
+      <div class="post-nav"><button onclick="switchTab('drafts')">Duyệt bài</button><button onclick="switchTab('schedule')">Lịch đăng</button></div>
       <!-- Screen Header -->
       <div class="flex items-center justify-between">
         <div>
@@ -244,8 +253,8 @@
     <!-- ==================== TAB 4: CÀI ĐẶT ==================== -->
     <section id="tab-settings" class="tab-screen hidden p-4 space-y-4 animate-screen">
       <div>
-        <h2 class="text-lg font-extrabold text-slate-900">Cài đặt DNA Shop</h2>
-        <p class="text-xs text-slate-500">Thiết lập 1 lần để AI viết đúng gu &amp; tự động đăng</p>
+        <h2 class="text-lg font-extrabold text-slate-900"><span id="section-label">Cài đặt</span></h2>
+        <a id="settings-back" class="inline-flex items-center min-h-[44px] text-sm text-indigo-700" href="../don-hang-staging/#/cai-dat">‹ Tất cả cài đặt</a>
       </div>
 
       <div id="studio-cloud-controls" class="hidden space-y-2 rounded-xl border border-slate-200 bg-white p-3">
@@ -370,7 +379,7 @@
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Tỷ giá (VNĐ / tệ)</label>
-              <input type="number" id="set-rate" step="10" min="1" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+              <input type="number" id="set-rate" step="any" min="1" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" /><small id="rate-help" class="text-slate-500"></small>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Lãi cộng thêm (VNĐ)</label>
@@ -444,35 +453,25 @@
     </section>
 
     <!-- ==================== FIXED BOTTOM NAVIGATION ==================== -->
-    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] grid grid-cols-5 gap-1">
+    <nav id="studio-nav" aria-label="Điều hướng chính">
+      <a data-owner-only href="../don-hang-staging/#/hom-nay"><i data-lucide="house"></i>Hôm nay</a>
+      <a data-owner-only href="../don-hang-staging/#/don-hang"><i data-lucide="shopping-bag"></i>Đơn hàng</a>
       <button type="button" data-tab-btn="vault" onclick="switchTab('vault')" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-indigo-600 bg-indigo-50/80 transition">
         <i data-lucide="shirt" class="w-5 h-5"></i>
         <span class="text-[11px] font-bold">Kho đồ</span>
       </button>
-
       <button type="button" data-tab-btn="drafts" onclick="switchTab('drafts')" class="nav-tab-btn relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
         <div class="relative">
-          <i data-lucide="sparkles" class="w-5 h-5"></i>
+          <i data-lucide="square-pen" class="w-5 h-5"></i>
           <span id="drafts-nav-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm">0</span>
         </div>
-        <span class="text-[11px] font-bold">Duyệt bài</span>
+        <span class="text-[11px] font-bold">Bài viết</span>
       </button>
-
-      <button type="button" data-tab-btn="schedule" onclick="switchTab('schedule')" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
-        <i data-lucide="calendar" class="w-5 h-5"></i>
-        <span class="text-[11px] font-bold">Lịch đăng</span>
-      </button>
-
-      <button type="button" data-tab-btn="settings" onclick="switchTab('settings')" class="nav-tab-btn relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
+      <button type="button" data-tab-btn="settings" onclick="openPreferences()" class="nav-tab-btn relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
         <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
         <span id="settings-nav-badge" class="hidden absolute right-3 top-0 min-w-4 rounded-full bg-rose-600 px-1 text-center text-[10px] font-extrabold leading-4 text-white" aria-label="Yêu cầu chờ duyệt"></span>
         <span class="text-[11px] font-bold">Cài đặt</span>
       </button>
-
-      <a href="../don-hang-staging/" class="flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
-        <i data-lucide="receipt" class="w-5 h-5"></i>
-        <span class="text-[11px] font-bold">Đơn hàng</span>
-      </a>
     </nav>
   </div>
 
@@ -873,6 +872,7 @@ window.CODI_CLOUD = {
     setAiProvider: (provider) => rpc("set_studio_ai_provider", { ws: workspaceId(), provider }),
     setActiveWorkspace(id) { activeId = typeof id === "string" && id.trim() ? id.trim() : null; },
     activeWorkspace: () => workspaceId(),
+    pricing: () => rpc("studio_pricing", { p_workspace: workspaceId() }),
     listWorkspaces: () => rpc("my_studio_workspaces", {}),
     createShop: (name) => rpc("create_my_shop", { p_name: name })
   };
@@ -1055,6 +1055,7 @@ window.CODI_CLOUD = {
       let saveTimer;
       let refreshTimer;
       let cloudLoading = false;
+      let migrating = false;
       let switching = false; // true from the moment a shop switch starts until the new shop is loaded (or the switch is undone)
       let pullApplied = false; // set by pullCloud once the shop data has replaced `state`
       // Bumped every time the open shop changes (or a switch starts or is undone). An action remembers the value it started
@@ -1091,6 +1092,8 @@ window.CODI_CLOUD = {
 
       function cloudSnapshot() {
         const { webhookUrl, ...settings } = state.settings;
+        // These values belong to Orders. A Studio edit must not persist an outage as a new rate.
+        if (cloud && settings.rate === null) delete settings.rate;
         return {
           settings,
           drafts: state.drafts,
@@ -1121,7 +1124,9 @@ window.CODI_CLOUD = {
         cloudLoading = true;
         pullApplied = false;
         try {
-          const shared = await cloud.request('read');
+          const [shared, pricing] = await Promise.all([
+            cloud.request('read'), cloud.pricing().catch(() => null)
+          ]);
           if (unsaved) return false;
           cloudRevision = shared.revision;
           cloudRole = shared.role;
@@ -1145,6 +1150,15 @@ window.CODI_CLOUD = {
           if (unsaved) return false;
           state = { settings: { ...DEFAULT_DATA.settings, ...snapshot.settings },
             products, drafts: snapshot.drafts.filter(item => !scheduledIds.has(item.id)), scheduled: posts };
+          const openShop = shopList.find(shop => shop.workspace_id === cloud.activeWorkspace());
+          state.settings.shopName = pricing?.name || openShop?.shop_name || state.settings.shopName;
+          if (openShop && pricing?.name) { openShop.shop_name = pricing.name; renderShopSwitcher(); }
+          state.settings.rate = Number(pricing?.rate) > 0 ? Number(pricing.rate) : null;
+          document.getElementById('set-shop-name').readOnly = true;
+          document.getElementById('set-rate').readOnly = true;
+          document.getElementById('rate-help').textContent = Number(pricing?.rate) > 0
+            ? 'Theo Cài đặt tỷ giá của shop. Chỉ dùng khi báo giá mới.'
+            : 'Chưa có tỷ giá chung. Hãy tải lại hoặc đặt tỷ giá CNY trong Cài đặt.';
           pullApplied = true;
           document.getElementById('studio-migrate').classList.toggle('hidden', cloudHasData || cloudRole !== 'owner');
           document.getElementById('header-shop-subtitle').textContent = state.settings.shopName;
@@ -1172,28 +1186,49 @@ window.CODI_CLOUD = {
       };
 
       window.migrateStudioData = async function () {
-        if (!cloud || cloudHasData || cloudRole !== 'owner') return;
-        const local = loadState();
+        if (!cloud || cloudHasData || cloudRole !== 'owner' || cloudLoading || migrating || unsaved) return;
+        const scope = beginAction();
+        if (!scope) return;
+        migrating = true;
+        const checkTarget = () => {
+          if (scopeIsStale(scope) || switching || cloudHasData || unsaved || cloudRole !== 'owner') {
+            throw new Error('Shop đã thay đổi. Hãy kiểm tra trước khi chuyển lại.');
+          }
+        };
         try {
+          const local = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+          if (!Array.isArray(local?.products) || !Array.isArray(local?.drafts) || !local.settings) {
+            throw new Error('Không tìm thấy kho và bản nháp hợp lệ trên máy này.');
+          }
+          if (!window.confirm('Chuyển kho và bản nháp trên máy vào shop ' + state.settings.shopName + '?')) return;
           const products = await Promise.all(local.products.map(async item => {
+            if (item.imagePath && !item.imagePath.startsWith(scope.ws + '/')) {
+              throw new Error('Ảnh thuộc shop khác. Hãy kiểm tra lại kho trên máy.');
+            }
             if (!/^data:image\/(jpeg|png|webp);base64,/.test(item.image || '')) return item;
             const blob = await (await fetch(item.image)).blob();
+            checkTarget();
             return { ...item, ...await cloud.uploadImage(blob) };
           }));
+          checkTarget();
+          const { shopName, rate } = state.settings;
           state = { ...state, products, drafts: [...state.drafts, ...local.drafts.filter(draft =>
             !state.drafts.some(saved => saved.id === draft.id) && !state.scheduled.some(saved => saved.id === draft.id))],
-            settings: { ...state.settings, ...local.settings } };
+            settings: { ...state.settings, ...local.settings, shopName, rate } };
           unsaved = true;
           await flushCloud();
+          if (scopeIsStale(scope)) return;
           renderCurrentScreen();
           showToast('Đã chuyển kho và bản nháp. Lịch cũ được giữ trên bản cục bộ.');
         } catch (error) { showToast(error.message, 'error'); }
+        finally { migrating = false; }
       };
 
       window.signOutStudio = async function () {
         try {
           await flushCloud();
           await cloud.signOut();
+          try { window.sessionStorage?.removeItem('codi_active_workspace'); } catch {}
           location.reload();
         } catch (error) { showToast(error.message, 'error'); }
       };
@@ -1374,6 +1409,11 @@ window.CODI_CLOUD = {
         document.getElementById('studio-login').close();
         cloudRole = access.role;
         await pullCloud();
+        try { window.sessionStorage?.setItem('codi_active_workspace', cloud.activeWorkspace()); } catch {}
+        if (currentSection() === 'shops') {
+          window.history?.replaceState(null, '', '#/kho-do');
+          window.openShopPicker();
+        }
         applyRoleUi();
         document.getElementById('studio-cloud-controls').classList.remove('hidden');
         document.getElementById('studio-legacy-endpoint').classList.add('hidden');
@@ -1389,7 +1429,7 @@ window.CODI_CLOUD = {
           }, 30000);
           window.addEventListener('pagehide', () => clearInterval(refreshTimer), { once: true });
           window.addEventListener('beforeunload', event => {
-            if (!unsaved) return;
+            if (!unsaved && !hasContentDraft()) return;
             event.preventDefault();
             event.returnValue = '';
           });
@@ -1511,7 +1551,35 @@ window.CODI_CLOUD = {
           status.textContent = error.message;
         }
       }
-      let activeTab = 'vault';
+      const prefPanels = {
+        lines: ['line-manager', 'Tuyến đồ'], content: ['settings-form', 'Giá bán và nội dung'],
+        account: ['studio-account', 'Tài khoản'], members: ['studio-members', 'Thành viên và quyền'],
+        ai: ['studio-ai-settings', 'AI soạn bài'], sync: ['studio-cloud-controls', 'Đồng bộ'],
+      };
+      const currentSection = () => (location.hash || '').slice(2);
+      function initialTab() {
+        const section = currentSection();
+        if (Object.hasOwn(prefPanels, section)) return 'settings';
+        if (section === 'bai-viet') return 'drafts';
+        if (section === 'lich-dang') return 'schedule';
+        return 'vault';
+      }
+      let activeTab = initialTab();
+      const contentForm = document.getElementById('settings-form');
+      contentForm.addEventListener('input', () => { contentForm.dataset.dirty = 'true'; });
+      const hasContentDraft = () => contentForm.dataset.dirty === 'true';
+      function discardContentDraft() {
+        if (!hasContentDraft()) return true;
+        if (!window.confirm('Bỏ thay đổi cài đặt chưa lưu?')) return false;
+        contentForm.dataset.dirty = 'false';
+        return true;
+      }
+      window.openPreferences = function () {
+        if (cloud && cloudRole === 'owner') location.href = '../don-hang-staging/#/cai-dat';
+        else switchTab('settings');
+      };
+      window.addEventListener('hashchange', () => switchTab(initialTab(), false));
+      window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
       let activeVaultLine = 'Tất cả';
       let vaultChips = [];
       let activeDraftChannel = 'Tất cả';
@@ -1598,7 +1666,7 @@ window.CODI_CLOUD = {
       let shopList = [];
       let shopsLoaded = false;
       let shopListWarned = false;
-      const readStoredShop = () => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } };
+      const readStoredShop = () => { try { return (window.sessionStorage || localStorage).getItem('codi_active_workspace'); } catch { return null; } };
       const SHOP_ERRORS = {
         FORBIDDEN: 'Chỉ chủ shop mới tạo được shop mới.',
         SHOP_LIMIT: 'Đã đạt giới hạn ' + SHOP_LIMIT + ' shop.',
@@ -1609,8 +1677,8 @@ window.CODI_CLOUD = {
       // Loads the shops the person belongs to. Returns 'loaded' (the list came back, possibly empty), 'unavailable' (the
       // server has no my_studio_workspaces yet: single-shop behaviour) or 'failed' (an error: the person's shops are
       // UNKNOWN, so the caller must not treat the person as having none). The first load that returns shops picks the open
-      // shop (pickWorkspace: the saved one, else the configured one, else the first) and tells studioCloud; later loads
-      // only refresh the list and keep the open shop. codi_active_workspace is shared with the Orders page: never written here.
+      // shop and tells studioCloud. Later loads
+      // only refresh the list and keep the open shop. The workspace is shared within this browser tab.
       async function loadWorkspaces() {
         if (!cloud) return 'unavailable';
         let status = 'loaded';
@@ -1618,6 +1686,11 @@ window.CODI_CLOUD = {
           shopList = await cloud.listWorkspaces() || [];
           shopListWarned = false;
           // An empty first answer picks nothing (the person may be added to a shop later), so the next load can still pick.
+          const expected = readStoredShop();
+          if (!shopsLoaded && expected && window.sessionStorage && !shopList.some(w => w.workspace_id === expected)) {
+            window.sessionStorage.removeItem('codi_active_workspace');
+            throw new Error('Shop vừa chọn không còn trong danh sách. Vui lòng đăng nhập lại.');
+          }
           if (!shopsLoaded && shopList.length) {
             shopsLoaded = true;
             setOpenShop(pickWorkspace(shopList, readStoredShop(), window.CODI_CLOUD.workspaceId));
@@ -1687,10 +1760,11 @@ window.CODI_CLOUD = {
         document.getElementById('shop-picker-dialog').close();
         const shop = shopList.find((s) => s.workspace_id === wsId);
         if (!cloud || !shop || wsId === cloud.activeWorkspace()) return false;
-        if (switching || cloudLoading) {
+        if (migrating || switching || cloudLoading) {
           showToast('Đang tải dữ liệu, thử lại sau giây lát.', 'error');
           return false;
         }
+        if (!discardContentDraft()) return false;
         if (unsaved && !window.confirm('Có chỉnh sửa chưa đồng bộ ở shop hiện tại. Nếu chuyển shop, các chỉnh sửa này sẽ bị bỏ. Vẫn chuyển shop?')) return false;
 
         switching = true; // from here no timer, refresh or edit can start a pull or a save
@@ -1727,7 +1801,7 @@ window.CODI_CLOUD = {
           showToast(message, 'error');
           return false;
         }
-        try { localStorage.setItem('codi_active_workspace', wsId); } catch { /* blocked storage */ }
+        try { (window.sessionStorage || localStorage).setItem('codi_active_workspace', wsId); } catch { /* blocked storage */ }
         applyRoleUi();
         renderAccountUi();
         renderShopSwitcher();
@@ -2102,13 +2176,34 @@ window.CODI_CLOUD = {
       }
 
       // ==================== NAVIGATION ====================
-      function switchTab(tab) {
+      function switchTab(tab, updateUrl = true) {
+        if (tab !== activeTab && activeTab === 'settings' && !discardContentDraft()) {
+          window.history?.replaceState(null, '', '#/content');
+          return;
+        }
+        if (tab !== activeTab && tab !== 'settings' && updateUrl) {
+          const route = {vault:'kho-do',drafts:'bai-viet',schedule:'lich-dang'}[tab];
+          if (route) window.history?.pushState(null, '', '#/' + route);
+        }
+        const owner = cloudRole === 'owner';
+        document.querySelectorAll('[data-owner-only]').forEach(el => { el.hidden = !owner; });
+        document.getElementById('studio-nav').style.gridTemplateColumns = owner ? '' : 'repeat(3,1fr)';
+        document.getElementById('settings-back').hidden = !owner;
+        const panel = owner && Object.hasOwn(prefPanels,currentSection()) ? prefPanels[currentSection()] : null;
+        document.getElementById('section-label').textContent = panel ? panel[1] : 'Cài đặt';
+        for (const [id] of Object.values(prefPanels)) {
+          const el = document.getElementById(id);
+          if (panel && panel[0] !== id) el.setAttribute('data-skip','');
+          else el.removeAttribute('data-skip');
+        }
         activeTab = tab;
         document.querySelectorAll('.tab-screen').forEach((el) => el.classList.add('hidden'));
         document.getElementById('tab-' + tab).classList.remove('hidden');
 
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
-          const isActive = btn.dataset.tabBtn === tab;
+          const isActive = btn.dataset.tabBtn === (tab === 'schedule' ? 'drafts' : tab);
+          if (isActive) btn.setAttribute('aria-current','page');
+          else btn.removeAttribute('aria-current');
           btn.classList.toggle('text-indigo-600', isActive);
           btn.classList.toggle('bg-indigo-50/80', isActive);
           btn.classList.toggle('text-slate-500', !isActive);
@@ -2223,9 +2318,15 @@ window.CODI_CLOUD = {
         reader.readAsDataURL(file);
       };
 
+      const missingRate = 'Chưa có tỷ giá CNY. Tải lại hoặc nhập giá bằng VND.';
+      const needsRate = cur => cloud && cur === 'CNY' && !(state.settings.rate > 0);
       window.updateSuggestedSellPrice = function () {
         const raw = parseFloat(document.getElementById('prod-import-price').value) || 0;
         const cur = document.getElementById('prod-currency').value;
+        if (needsRate(cur)) {
+          document.getElementById('suggested-sell-price').textContent = missingRate;
+          return;
+        }
         const quote = raw > 0 ? priceQuote(raw, cur, state.settings) : null;
         document.getElementById('suggested-sell-price').textContent = formatVnd(quote ? quote.sellVnd : 0);
       };
@@ -2259,6 +2360,7 @@ window.CODI_CLOUD = {
         }
         const label = { CNY: '¥', VND: 'đ', USD: '$' }[price.tien_te];
         const seen = price.tien_te === 'VND' ? formatVnd(price.so_tien) : `${label}${price.so_tien}`;
+        if (needsRate(price.tien_te)) { box.textContent = missingRate; return; }
         const quote = priceQuote(price.so_tien, price.tien_te, state.settings);
         if (!quote) {
           box.textContent = `Ảnh ghi giá ${seen} (${price.tien_te}). App chưa có tỷ giá cho đơn vị này nên chưa báo giá. Hãy tự nhập giá nhập.`;
@@ -2334,6 +2436,9 @@ window.CODI_CLOUD = {
         const line = document.getElementById('prod-line').value;
         const notes = document.getElementById('prod-notes').value.trim().slice(0, 600);
 
+        if (needsRate(cur)) { showToast(missingRate, 'error'); return; }
+        const scope = beginAction();
+        if (!scope) return;
         const { importVnd, sellVnd } = priceQuote(rawPrice, cur, state.settings);
         const source = link ? (link.includes('1688') ? '1688' : 'Taobao') : 'Tự chụp';
 
@@ -2361,6 +2466,7 @@ window.CODI_CLOUD = {
           catch (error) { showToast(error.message, 'error'); return; }
           finally { if (submit) submit.disabled = false; }
         }
+        if (scopeIsStale(scope)) { toastStale('Chưa lưu sản phẩm'); return; }
         state.products.unshift(newProduct);
         saveState();
         closeModal('modal-add-product');
@@ -3173,10 +3279,11 @@ window.CODI_CLOUD = {
 
       function renderSettings() {
         const s = state.settings;
+        if (!hasContentDraft()) {
         document.getElementById('set-shop-name').value = s.shopName || '';
         document.getElementById('set-industry').value = s.industry || 'Thời trang Nam / Unisex';
         document.getElementById('set-cta').value = s.cta || '';
-        document.getElementById('set-rate').value = s.rate || 3700;
+        document.getElementById('set-rate').value = s.rate || (cloud ? '' : 3700);
         document.getElementById('set-markup').value = s.markup || 150000;
         document.getElementById('set-webhook').value = s.webhookUrl || '';
 
@@ -3184,6 +3291,7 @@ window.CODI_CLOUD = {
         document.getElementById('toggle-threads').checked = !!s.channels.Threads;
         document.getElementById('toggle-fb').checked = !!s.channels.FB;
         updateChannelStatusLabels();
+        }
         renderLineManager();
 
         // Style chips
@@ -3245,11 +3353,13 @@ window.CODI_CLOUD = {
       };
 
       window.saveSettingsForm = function (e) {
+        if (cloud && (switching || cloudRole === 'viewer')) { e.preventDefault(); showToast(switching ? 'Đang chuyển shop, chưa lưu được.' : 'Tài khoản chỉ xem.', 'error'); return; }
         e.preventDefault();
-        state.settings.shopName = document.getElementById('set-shop-name').value.trim() || 'Tiệm Đồ Tối Giản';
+        if (!cloud) state.settings.shopName = document.getElementById('set-shop-name').value.trim() || 'Tiệm Đồ Tối Giản';
+        contentForm.dataset.dirty = 'false';
         state.settings.industry = document.getElementById('set-industry').value;
         state.settings.cta = document.getElementById('set-cta').value.trim();
-        state.settings.rate = parseFloat(document.getElementById('set-rate').value) || 3700;
+        if (!cloud) state.settings.rate = parseFloat(document.getElementById('set-rate').value) || 3700;
         state.settings.markup = parseFloat(document.getElementById('set-markup').value) || 150000;
         state.settings.webhookUrl = resolveWebhookUrl(document.getElementById('set-webhook').value);
         document.getElementById('set-webhook').value = state.settings.webhookUrl;
@@ -3261,14 +3371,12 @@ window.CODI_CLOUD = {
 
         saveState();
         document.getElementById('header-shop-subtitle').textContent = state.settings.shopName;
-        // The shop list holds the name read when the page opened: let the button and the picker show the new one too.
-        // Memory only. my_studio_workspaces() prefers shop_settings.shop_name, so after a reload it may show the old name.
-        if (cloud) {
-          const open = shopList.find((shop) => shop.workspace_id === cloud.activeWorkspace());
-          if (open) { open.shop_name = state.settings.shopName; renderShopSwitcher(); }
-        }
         updateN8nStatusPill();
-        showToast('Đã lưu cài đặt DNA Shop!');
+        if (!cloud) { showToast('Đã lưu cài đặt.'); return; }
+        const scope = actionScope();
+        flushCloud().then(() => {
+          if (!scopeIsStale(scope) && !unsaved) showToast('Đã lưu cài đặt.');
+        }).catch(error => { if (!scopeIsStale(scope)) showToast(error.message, 'error'); });
       };
 
       window.testWebhookConnection = async function () {

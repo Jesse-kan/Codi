@@ -25,8 +25,10 @@ const gate = () => { let open; const promise = new Promise((r) => { open = r; })
 // apiGate / apiReply: { [action]: gate | reply } hold or answer a studio-api action (approve_post, generate_plan, ...).
 // readExtra: { [ws]: { state, posts } } what `read` returns for that shop. listError: the error object my_studio_workspaces gives.
 async function boot({ shops, stored, listFails = false, listError = null, confirmAnswer = true, readGate = {}, readFails = {}, saveGate = null, createError = null,
-  staff = {}, membersGate = {}, membersFail = {}, apiGate = {}, apiReply = {}, readExtra = {}, allowBootError = false } = {}) {
+  staff = {}, membersGate = {}, membersFail = {}, apiGate = {}, apiReply = {}, readExtra = {}, pricing = {}, hash = "", allowBootError = false } = {}) {
   const { document, window: dom } = parseHTML(html);
+  // Linkedom supplies only a getter for HTMLSelectElement.value.
+  Object.defineProperty(document.getElementById('set-industry'), 'value', {value:'',writable:true});
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.showModal = () => dialog.setAttribute('open', '');
     dialog.close = () => dialog.removeAttribute('open');
@@ -61,6 +63,7 @@ async function boot({ shops, stored, listFails = false, listError = null, confir
       storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'u' }, error: null }) }) },
       rpc: async (name, args) => {
         calls.rpc.push({ name, args });
+        if (name === 'studio_pricing') return { data: pricing[args.p_workspace] || null, error: null };
         if (name === 'my_studio_workspaces') {
           if (listError) return { data: null, error: listError };
           return failList ? { data: null, error: { message: 'boom', code: 'XX000' } } : { data: list.map((s) => ({ ...s })), error: null };
@@ -96,7 +99,7 @@ async function boot({ shops, stored, listFails = false, listError = null, confir
       const extra = readExtra[ws] || {};
       return { ok: true, status: 200, json: async () => ({
         revision: revision++, role: roleOf(ws), ai_provider: 'gemini', ai_ready: { gemini: true, claude: false },
-        state: { settings: { shopName: name }, drafts: [], products: [], ...(extra.state || {}) }, posts: extra.posts || [], inbox: [] }) };
+        state: extra.state === null ? null : { settings: { shopName: name }, drafts: [], products: [], ...(extra.state || {}) }, posts: extra.posts || [], inbox: [] }) };
     }
     if (body.action === 'save') {
       if (saveGate) await saveGate.promise;
@@ -110,7 +113,7 @@ async function boot({ shops, stored, listFails = false, listError = null, confir
   const ctx = vm.createContext({
     document, localStorage, fetch: fetchFake, URL, console, crypto: { randomUUID: () => 'uuid' }, Promise,
     setTimeout: setTimeoutFake, clearTimeout: clearTimeoutFake, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: () => {},
-    requestAnimationFrame: (cb) => cb(), location: { href: 'https://example.test/studio/' },
+    requestAnimationFrame: (cb) => cb(), location: { hash, href: 'https://example.test/studio/' },
     lucide: { createIcons: () => {} }, tailwind: {}, scrollTo: () => {}, __supabase: supabase,
   });
   const listeners = {};
@@ -639,18 +642,33 @@ test('approve with synced true, or an old server that sends no synced field, kee
 });
 
 // ---------------------------------------------------------------- rename
-test('renaming the shop in Cài đặt updates the name on the shop button and in the picker', async () => {
-  const p = await boot({ shops: owners });
-  assert.equal(p.text('shop-switcher-name'), 'Shop Một');
-  p.document.getElementById('set-shop-name').value = 'Tiệm Mới Tên';
-  p.edit();
+test('common settings supply the name and CNY quote for this shop only', async () => {
+  const p = await boot({ shops: owners, hash:'#/content', pricing:{[A]:{name:'Tiệm Mới Tên',rate:3950}} });
   assert.equal(p.text('shop-switcher-name'), 'Tiệm Mới Tên');
-  assert.match(p.document.getElementById('shop-switcher-btn').getAttribute('aria-label'), /Tiệm Mới Tên/);
+  assert.equal(p.document.getElementById('set-shop-name').readOnly,true);
+  assert.equal(+p.document.getElementById('set-rate').value,3950);
+  assert.equal(p.document.getElementById('settings-form').hasAttribute('data-skip'),false);
+  assert.equal(p.document.getElementById('line-manager').hasAttribute('data-skip'),true);
   p.ctx.openShopPicker();
-  const rows = [...p.document.querySelectorAll('#shop-picker-list button')].map((b) => b.textContent);
-  assert.ok(rows.some((r) => r.includes('Tiệm Mới Tên')), rows.join(' | '));
-  assert.ok(rows.some((r) => r.includes('Shop Hai')), 'the other shop keeps its name');
-  assert.equal(rows.some((r) => r.includes('Shop Một')), false, 'the old name is gone from the picker');
+  const rows = [...p.document.querySelectorAll('#shop-picker-list button')].map(b => b.textContent);
+  assert.ok(rows.some(r => r.includes('Tiệm Mới Tên')));
+  assert.ok(rows.some(r => r.includes('Shop Hai')));
+  await p.ctx.switchToShop(B);
+  assert.equal(p.document.getElementById('set-rate').value,'');
+});
+
+test('a missing shared quote never silently falls back to old CNY pricing', async () => {
+  const p = await boot({shops: owners, hash:'#/kho-do'});
+  const cur=p.document.getElementById('prod-currency');
+  Object.defineProperty(cur,'value',{value:'CNY',writable:true});
+  p.document.getElementById('prod-import-price').value='100';
+  p.ctx.updateSuggestedSellPrice();
+  assert.match(p.text('suggested-sell-price'),/Chưa có tỷ giá CNY/);
+  await p.ctx.handleAddProduct({preventDefault(){}});
+  assert.equal(p.saves().length,0);
+  cur.value='VND';
+  p.ctx.updateSuggestedSellPrice();
+  assert.doesNotMatch(p.text('suggested-sell-price'),/Chưa có/);
 });
 
 // ---------------------------------------------------------------- hostile names
@@ -713,4 +731,20 @@ test('every inline script of the page parses', () => {
   const scripts = [...document.querySelectorAll('script')].filter((s) => !s.getAttribute('src'));
   assert.ok(scripts.length >= 3);
   for (const s of scripts) new vm.Script(s.textContent);
+});
+
+test('empty shop import pins target and keeps common name and rate, including missing rate', async () => {
+  for (const rate of [3950, null]) {
+    const p = await boot({ shops:owners, readExtra:{[A]:{state:null}}, pricing:{[A]:{name:'Tên chung',rate}} });
+    p.store.set('codi_studio_staging_v2', JSON.stringify({
+      settings:{shopName:'Tên cũ', rate:3700},products:[{id:'one',name:'Áo'}],drafts:[]
+    }));
+    const pending=p.ctx.migrateStudioData();
+    assert.equal(await p.ctx.switchToShop(B),false);
+    await pending;
+    assert.equal(p.saves().length,1);
+    assert.equal(p.saves()[0].workspace_id,A);
+    assert.equal(p.saves()[0].state.settings.shopName,'Tên chung');
+    assert.equal(p.saves()[0].state.settings.rate,rate??undefined);
+  }
 });

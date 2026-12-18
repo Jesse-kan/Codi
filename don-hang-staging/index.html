@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#ffffff" />
-  <title>Codi Đơn hàng (staging)</title>
+  <title>CODI · Quản lý shop</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -147,6 +147,7 @@
     .paylist { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
     textarea.fallback { min-height:72px; font-size:13px; }
   </style>
+  <link rel="stylesheet" href="../shared/navigation.css" />
 </head>
 <body data-mode="boot">
   <header class="topbar" id="topbar">
@@ -166,8 +167,10 @@
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Hôm nay</span></a>
     <a class="tab" data-tab="don-hang" href="#/don-hang">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Đơn hàng</span></a>
-    <a class="tab" data-tab="bai-dang" href="../studio-staging/">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg><span>Bài đăng</span></a>
+    <a class="tab" data-tab="kho-do" href="../studio-staging/#/kho-do">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-7 4 3 5 2-1v10h10V11l2 1 3-5-7-4a3 3 0 0 1-6 0Z"/></svg><span>Kho đồ</span></a>
+    <a class="tab" data-tab="bai-dang" href="../studio-staging/#/bai-viet">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg><span>Bài viết</span></a>
     <a class="tab" data-tab="cai-dat" href="#/cai-dat">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Cài đặt</span></a>
   </nav>
@@ -254,6 +257,7 @@
     };
   </script>
   <script type="module">
+    import { homeFinance, mountFinance } from './finance.mjs';
     import * as api from './orders-api.mjs';
     import {
       esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage, checkRowHtml,
@@ -282,6 +286,7 @@
       const t = document.createElement('div');
       t.className = `toast ${kind}`;
       t.textContent = msg;
+      if (kind === 'ok') $('toasts').querySelectorAll('.ok').forEach(el => el.remove());
       $('toasts').appendChild(t);
       setTimeout(() => t.remove(), ms);
     }
@@ -329,9 +334,9 @@
     }));
     $('btn-switch').addEventListener('click', () => { teardown(); showPicker(); });
 
-    function clearActiveShop() { try { localStorage.removeItem('codi_active_workspace'); } catch { /* blocked storage */ } }
+    function clearActiveShop() { try { sessionStorage.removeItem('codi_active_workspace'); localStorage.removeItem('codi_active_workspace'); } catch { /* blocked storage */ } }
     async function teardown() {
-      S.ws = null; S.nav++; S.q = ''; S.status = null;
+      lastImportParts = null; S.ws = null; S.nav++; S.q = ''; S.status = null;
       if (S.unsub) { try { S.unsub(); } catch { /* already closed */ } S.unsub = null; }
     }
 
@@ -347,6 +352,9 @@
         showHero('Tài khoản chưa thuộc shop nào', 'Chỉ tài khoản Quản trị mới xem được Đơn hàng. Đăng ký ở trang Studio, nhờ chủ shop duyệt và cấp quyền Quản trị trong Cài đặt, rồi đăng nhập lại.');
         return;
       }
+      let stored;
+      try { stored = sessionStorage.getItem('codi_active_workspace'); } catch {}
+      if (stored && !S.workspaces.some(w => w.id === stored)) { showPicker(); return; }
       const ws = await api.activeWorkspace();
       if (!ws) { showPicker(); return; }
       await enter(ws);
@@ -364,7 +372,7 @@
       }
     }
     async function enter(ws) {
-      S.ws = ws; setMode('app'); setShopName(ws.shopName || 'Shop chưa đặt tên');
+      api.setActiveWorkspace(ws.id); S.ws = ws; setMode('app'); setShopName(ws.shopName || 'Shop chưa đặt tên');
       if (S.unsub) { try { S.unsub(); } catch { /* ignore */ } S.unsub = null; }
       try {
         S.unsub = await api.subscribe(() => {
@@ -372,7 +380,7 @@
           S.reload = setTimeout(() => { if (/^#\/(hom-nay|don-hang)/.test(location.hash) && !document.querySelector('dialog[open]')) route(); }, 400);
         });
       } catch { /* realtime is a nicety; manual reload still works */ }
-      if (!/^#\/(hom-nay|don-hang|cai-dat|don\/.+)$/.test(location.hash)) history.replaceState(null, '', '#/hom-nay');
+      if (!/^#\/(hom-nay|don-hang|tai-chinh|cai-dat|don\/.+)$/.test(location.hash)) history.replaceState(null, '', '#/hom-nay');
       route();
     }
 
@@ -380,6 +388,7 @@
     function parseRoute() {
       const h = location.hash;
       if (h === '#/don-hang') return { name: 'don-hang' };
+      if (h === '#/tai-chinh') return { name: 'tai-chinh' };
       if (h === '#/cai-dat') return { name: 'cai-dat' };
       if (h.startsWith('#/don/') && h.length > 6) { let id = h.slice(6); try { id = decodeURIComponent(id); } catch { /* keep raw */ } return { name: 'don', id }; }
       return { name: 'hom-nay' };
@@ -390,12 +399,16 @@
       const tk = ++S.nav;
       if (r.name !== 'don') E.dirty = false;
       document.querySelectorAll('.tab').forEach((a) => {
-        if (a.dataset.tab === r.name || (r.name === 'don' && a.dataset.tab === 'don-hang')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        if (a.dataset.tab === r.name || (r.name === 'tai-chinh' && a.dataset.tab === 'hom-nay') || (r.name === 'don' && a.dataset.tab === 'don-hang')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       });
       document.body.dataset.nofab = (r.name === 'hom-nay' || r.name === 'don-hang') ? '0' : '1';
       try {
         if (r.name === 'hom-nay') await renderHome(tk);
         else if (r.name === 'don-hang') await renderOrders(tk);
+        else if (r.name === 'tai-chinh') {
+          screen.innerHTML = '<div id="finance"></div>';
+          await mountFinance($('finance'), api, S.ws.id, toast);
+        }
         else if (r.name === 'cai-dat') await renderSettings(tk);
         else await renderEditor(r.id, tk);
       } catch (e) {
@@ -405,7 +418,8 @@
         $('retry').addEventListener('click', route);
       }
     }
-    window.addEventListener('hashchange', route);
+    window.addEventListener('hashchange', () => { scrollTo(0,0); route(); });
+    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
     // ------------------------------------------------------------ Order editor (#/don/moi, #/don/<id>)
     const E = { order: null, form: null, fx: null, dirty: false, L: null };
@@ -785,6 +799,13 @@
     document.addEventListener('click', (ev) => {
       const fx = $('fx');
       const target = ev.target.closest?.('a[href], #btn-switch, #btn-signout');
+      const form = $('form-settings');
+      if (target && form?.dataset.dirty === 'true' && target.getAttribute('href') !== location.hash) {
+        if (!confirm('Bỏ thay đổi cài đặt chưa lưu?')) {
+          ev.preventDefault(); ev.stopImmediatePropagation(); return;
+        }
+        form.dataset.dirty = 'false';
+      }
       if (!target || ev.defaultPrevented || target.target || fx?.dataset.dirty !== 'true' ||
           target.getAttribute('href') === location.hash) return;
       ev.preventDefault();
@@ -809,7 +830,7 @@
       askConfirm({ title: 'Bỏ thay đổi chưa lưu?', text: 'Bạn đã sửa đơn nhưng chưa bấm lưu. Rời trang này sẽ mất các chỉnh sửa đó.', ok: 'Rời trang' })
         .then((yes) => { if (yes) { E.dirty = false; if (href.startsWith('#')) location.hash = href; else location.href = href; } });
     }, true);
-    window.addEventListener('beforeunload', (ev) => { if (E.dirty || $('fx')?.dataset.dirty === 'true') { ev.preventDefault(); ev.returnValue = ''; } });
+    window.addEventListener('beforeunload', (ev) => { if (E.dirty || $('form-settings')?.dataset.dirty === 'true' || $('fx')?.dataset.dirty === 'true') { ev.preventDefault(); ev.returnValue = ''; } });
     function guardDirty() {
       if (!E.dirty) return false;
       toast('Bạn có thay đổi chưa lưu. Hãy bấm "Lưu thay đổi" trước khi thực hiện thao tác này.', 'error');
@@ -941,6 +962,9 @@
       S.reports = reports;
       const tile = (n, label, hot) => `<div class="tile${hot ? ' hot' : ''}"><b>${esc(n)}</b><span>${esc(label)}</span></div>`;
       screen.innerHTML = `
+        <a class="codi-fin-link" href="#/tai-chinh"><b>Tài chính tháng này <span>Xem báo cáo ›</span></b>
+          <span id="finance-month">Đang tải thu chi…</span></a>
+        <div class="codi-links"><a href="../studio-staging/#/kho-do">Kho đồ</a><a href="../studio-staging/#/bai-viet">Duyệt bài</a><a href="../studio-staging/#/lich-dang">Lịch đăng</a></div>
         <section aria-label="Việc cần làm" class="tiles">
           ${tile(counts.reportsOpen, 'Chờ xác nhận tiền', counts.reportsOpen > 0)}
           ${tile(counts.toOrder, 'Cần đặt hàng', false)}
@@ -951,6 +975,7 @@
         <section class="stack" id="reports">${reports.length ? reports.map(reportCardHtml).join('') : '<p class="empty card">Không có khoản nào đang chờ xác nhận.</p>'}</section>
         <h2 class="section">Đơn gần đây</h2>
         <section class="stack">${recent.length ? recent.map((o) => orderCardHtml(o)).join('') : '<p class="empty card">Chưa có đơn nào.</p>'}</section>`;
+      homeFinance($('finance-month'), api, S.ws.id);
       $('reports').addEventListener('click', onReportClick);
     }
     function onReportClick(e) {
@@ -1064,10 +1089,18 @@
       const banks = Object.keys(BANK_BINS);
       if (cfg.bank_id && !banks.includes(cfg.bank_id)) banks.unshift(cfg.bank_id);
       screen.innerHTML = `
-        <h2 class="section" style="margin-top:0" id="fx-heading">Cài đặt tỷ giá</h2>
+        <div class="codi-settings">
+        <h2>Cài đặt</h2>
+        <h3>Quản lý shop</h3>
+        <details id="cfg-main"><summary>Shop, ngân hàng, tiền cọc và Telegram</summary></details>
+        <section><a href="../studio-staging/#/shops">Chọn hoặc tạo shop</a>
+        <a href="../studio-staging/#/members">Thành viên và quyền</a>
+        <a href="../studio-staging/#/account">Tài khoản và mật khẩu</a></section>
+        <h3>Giá và nội dung</h3>
+        <details id="cfg-rate"><summary id="fx-heading">Cài đặt tỷ giá</summary>
         <section class="card" id="fx" aria-labelledby="fx-heading">
           <p class="small muted">Số đồng cho 1 đơn vị ngoại tệ. Chọn Cố định để giữ mức bạn nhập hoặc Tự động để dùng tỷ giá cập nhật.</p>
-          <p class="small muted">Chỉ áp dụng cho đơn mới của shop này. Bạn vẫn có thể sửa riêng từng đơn.</p>
+          <p class="small muted">Áp dụng cho đơn mới và báo giá CNY mới trong Kho đồ. Bạn vẫn có thể sửa riêng từng đơn.</p>
           <input id="fx-q" class="input" aria-label="Tìm ngoại tệ" type="search" autocomplete="off" placeholder="Tìm theo mã hoặc tên ngoại tệ" />
           <div id="fx-list"></div>
           <p id="fx-status" class="small" role="status"></p>
@@ -1077,6 +1110,14 @@
             <button type="button" class="btn btn-primary grow" id="fx-save">Lưu tỷ giá</button>
           </div>
         </section>
+        </details>
+        <section><a href="../studio-staging/#/lines">Tuyến đồ của shop</a>
+        <a href="../studio-staging/#/content">Giá bán, giọng văn và kênh đăng</a>
+        <a href="../studio-staging/#/ai">AI soạn bài</a></section>
+        <h3>Dữ liệu và thông báo</h3>
+        <a href="../studio-staging/#/sync">Đồng bộ kho và lịch đăng</a>
+        <details id="cfg-import"><summary>Chuyển đơn từ app cũ</summary></details>
+        </div>
         <form id="form-settings" class="stack" novalidate>
           <h2 class="section">Thông tin shop</h2>
           <label class="field" for="s-name">Tên shop<input id="s-name" class="input" autocomplete="off" /></label>
@@ -1096,7 +1137,7 @@
           <button class="btn btn-primary" id="settings-save">Lưu cài đặt</button>
         </form>
 
-        <h2 class="section">Chuyển đơn từ app cũ</h2>
+
         <section class="card" id="import">
           <p>Đưa các đơn đã lưu trong app Codi cũ lên hệ thống dùng chung. Chạy lại nhiều lần cũng không bị nhân đôi đơn.</p>
           <button type="button" class="btn btn-primary" id="imp-local">Chuyển đơn từ máy này</button>
@@ -1106,10 +1147,12 @@
           <div id="imp-result" role="status" aria-live="polite" class="stack"></div>
         </section>
 
-        <h2 class="section">Thành viên</h2>
-        <section class="card"><p>Thành viên: mời qua Codi Studio.</p>
-          <p class="muted small">Hiện chưa có chức năng mời ngay trong trang này. Chủ shop thêm email thành viên bên Studio, người đó đăng nhập là thấy đơn của shop.</p>
-          <a class="btn btn-ghost" href="../studio-staging/">Mở Codi Studio</a></section>`;
+        `;
+      $('cfg-main').append($('form-settings'));
+      $('cfg-import').append($('import'));
+      const form = $('form-settings');
+      form.oninput = () => { form.dataset.dirty = 'true'; };
+
       const v = (id, val) => { $(id).value = val ?? ''; };
       v('s-name', cfg.shop_name); v('s-phone', cfg.shop_phone); v('s-bank', cfg.bank_id); v('s-acc', cfg.bank_number);
       v('s-owner', cfg.bank_owner); v('s-policy', cfg.deposit_policy); v('s-pct', cfg.default_deposit_pct ?? 50); v('s-tg', cfg.telegram_chat_id);
@@ -1132,8 +1175,10 @@
         return { settings: out };
       }
       async function save(settings) {
-        await api.saveSettings({ workspaceId: S.ws.id, settings });
-        if (settings.shop_name) { S.ws = { ...S.ws, shopName: settings.shop_name }; setShopName(settings.shop_name); }
+        await api.saveSettings({ workspaceId, settings });
+        if (tk !== S.nav || S.ws?.id !== workspaceId) return;
+        form.dataset.dirty = 'false';
+        if (settings.shop_name) { S.ws.shopName = settings.shop_name; setShopName(settings.shop_name); }
         savedTg = settings.telegram_chat_id || '';
       }
       $('form-settings').addEventListener('submit', async (e) => {
@@ -1151,10 +1196,11 @@
         if (!/^(-?\d{5,20}|@[A-Za-z0-9_]{4,})$/.test(chat)) { msg.className = 'err small'; msg.textContent = 'Chat Telegram chưa đúng (dãy số, ví dụ -1001234567890, hoặc @tên_kênh).'; return; }
         try {
           if (chat !== savedTg) {
-            await api.saveSettings({ workspaceId: S.ws.id, settings: { telegram_chat_id: chat } });
+            await api.saveSettings({ workspaceId, settings: { telegram_chat_id: chat } });
+            if (tk !== S.nav || S.ws?.id !== workspaceId) return;
             savedTg = chat; toast('Đã lưu chat Telegram', 'ok');
           }
-          await api.telegramTest(S.ws.id);
+          await api.telegramTest(workspaceId);
           msg.className = 'ok small'; msg.textContent = 'Đã gửi tin thử, kiểm tra Telegram của bạn.';
         } catch (ex) { msg.className = 'err small'; msg.textContent = errText(ex); }
       }));
@@ -1168,8 +1214,10 @@
       // after filling shop info) must neither start a second run nor lose the result.
       const impBtns = ['imp-local', 'imp-file-btn'];
       const setImporting = (on) => { importing = on; for (const id of impBtns) { const b = $(id); if (!b) continue; b.disabled = on; if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); } };
+      const activeShop = S.ws;
       function showImport(parts) {
-        lastImportParts = parts;
+        if (activeShop !== S.ws) return;
+        lastImportParts = { workspaceId, parts };
         const box = $('imp-result'); if (!box) return; // user left the settings screen
         box.textContent = '';
         for (const part of parts) {
@@ -1184,15 +1232,15 @@
           }
         }
       }
-      if (lastImportParts) showImport(lastImportParts);
+      if (lastImportParts?.workspaceId === workspaceId) showImport(lastImportParts.parts);
       if (importing) setImporting(true);
       async function runImport(parsed) {
-        if (importing) return;
+        if (importing || activeShop !== S.ws) return;
         if (parsed.error) { showImport([{ text: parsed.error, cls: 'err' }]); return; }
         if (!parsed.orders.length) { showImport([{ text: 'File không có đơn nào để chuyển.', cls: 'muted' }]); return; }
         setImporting(true);
-        const wsId = S.ws.id;
-        const sameShop = () => { if (!S.ws || S.ws.id !== wsId) throw new Error('Bạn đã đổi shop trong lúc chuyển đơn nên đã dừng. Hãy chạy lại ở đúng shop.'); };
+        const wsId = workspaceId;
+        const sameShop = () => { if (activeShop !== S.ws) throw new Error('Bạn đã đổi shop trong lúc chuyển đơn nên đã dừng. Hãy chạy lại ở đúng shop.'); };
         let mapped, imgWarn = [], imgFailed = [];
         try {
           showImport([{ text: `Đang đọc ${parsed.orders.length} đơn...`, cls: 'muted' }]);
@@ -1224,11 +1272,12 @@
               shopWarn = v.warnings;
               if (Object.keys(v.fill).length) {
                 await api.saveSettings({ workspaceId: wsId, settings: v.fill });
-                if (v.fill.shop_name && S.ws && S.ws.id === wsId) { S.ws = { ...S.ws, shopName: v.fill.shop_name }; setShopName(v.fill.shop_name); }
+                if (v.fill.shop_name && S.ws === activeShop) { S.ws.shopName = v.fill.shop_name; setShopName(v.fill.shop_name); }
                 shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = v.fill;
               }
             } catch { shopNote = 'Chưa bổ sung được thông tin shop từ app cũ, bạn có thể nhập tay ở phần trên.'; }
           }
+          sameShop();
           const reasons = (res.skipped_reasons || []).filter((r) => r.reason !== 'ALREADY_IMPORTED');
           const parts = [{ text: importSummary(res, { failed: !!failure, total: mapped.orders.length, imageFailed: imgFailed.length }), cls: failure ? 'err' : 'ok' }];
           // the api already appends "(đã nhập x/y đơn trước khi lỗi)"; the summary above says it once

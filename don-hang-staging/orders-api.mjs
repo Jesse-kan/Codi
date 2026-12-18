@@ -68,6 +68,9 @@ const MESSAGES = {
   INVALID_IMAGE_PATH: 'Đường dẫn ảnh không hợp lệ.',
   INVALID_PAYLOAD: 'Dữ liệu gửi lên không hợp lệ.',
   REPORT_NOT_OPEN: 'Báo chuyển khoản này đã được xử lý.',
+  ENTRY_CONFLICT: 'Giao dịch đã thay đổi. Tải lại sổ để kiểm tra.',
+  INVALID_PERIOD: 'Chọn kỳ báo cáo tối đa 366 ngày.',
+  INVALID_ENTRY: 'Kiểm tra ngày và số tiền của giao dịch.',
   NO_WORKSPACE: 'Chưa chọn cửa hàng.',
 };
 
@@ -146,7 +149,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   let memory = new Map();
   // Never throws: localStorage can be missing or blocked (private mode, sandboxed iframe).
   const store = () => {
-    const base = storage ?? (() => { try { return globalThis.localStorage; } catch { return undefined; } })();
+    const base = storage ?? (() => { try { return globalThis.sessionStorage ?? globalThis.localStorage; } catch { return undefined; } })();
     return {
       getItem(k) {
         try { if (base) return base.getItem(k) ?? (memory.has(k) ? memory.get(k) : null); } catch { /* fall back */ }
@@ -337,6 +340,20 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   }
 
   // ---- writes (one wrapper per RPC)
+  async function financeReport(workspaceId, start, end) {
+    await requireWorkspace(workspaceId);
+    return rpc('finance_report', { p_workspace: workspaceId, p_start: start, p_end: end });
+  }
+  async function saveFinanceEntry(workspaceId, row, remove = false) {
+    await requireWorkspace(workspaceId);
+    const v = await rpc('save_finance_entry', {
+      p_workspace: workspaceId, p_id: row.id, p_version: row.version, p_day: row.date,
+      p_category: row.c, p_amount: row.value, p_cost: row.cost, p_note: row.note, p_remove: remove,
+    });
+    if (v !== row.version + 1) throw new OrdersApiError('ENTRY_CONFLICT', MESSAGES.ENTRY_CONFLICT);
+    return v;
+  }
+
   const saveOrder = ({ workspaceId, order, expectedVersion = null }) =>
     rpc('save_order', { p_workspace: workspaceId, p_order: order, p_expected_version: expectedVersion ?? null });
   const confirmDeposit = ({ orderId, amount, expectedVersion }) =>
@@ -457,7 +474,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
     listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
     listOpenReports, getSettings, getFxData, latestActivity,
-    saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
+    financeReport, saveFinanceEntry, saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
     rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
     customerLinkUrl: (token, base) => customerLinkUrl(token, base, here()),
     shareMessage,
@@ -470,6 +487,6 @@ export const {
   signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
   listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
   listOpenReports, getSettings, getFxData, latestActivity,
-  saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
+  financeReport, saveFinanceEntry, saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
   rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
 } = defaultApi;

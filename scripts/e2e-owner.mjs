@@ -45,6 +45,16 @@ export const listOrders = async (f = {}) => { log('listOrders', f);
   const q = (f.q || '').toLowerCase();
   return S().orders.filter((o) => (!f.status || o.status === f.status) && (!q || (o.order_code + ' ' + o.customer_name + ' ' + (o.customer_phone||'')).toLowerCase().includes(q))); };
 export const latestActivity = async (ids) => Object.fromEntries(ids.filter((i) => S().activity[i]).map((i) => [i, S().activity[i]]));
+export const financeReport = async () => ({
+  sales:[{id:'o3',name:'CD-003',total:890000,cost:650000,date:'2026-01-01'}],
+  payments:[{id:'o2',name:'CD-002',kind:'deposit',date:'2026-01-01',amount:1250000}],
+  journal:S().journal||[]
+});
+export const saveFinanceEntry = async (ws,row,remove)=>{
+  log('finance',ws);
+  if(S().conflict)throw Object.assign(new Error('changed'),{code:'ENTRY_CONFLICT'});
+  S().journal=remove?[]:[{...row,version:row.version+1}];
+};
 export const todayCounts = async () => S().counts;
 export const listOrdersToCheck = async () => S().toCheck ?? { today: '2026-12-16', items: [], noDeadline: 0 };
 export const listOpenReports = async () => S().reports.filter((r) => !S().dismissed?.includes(r.id));
@@ -127,7 +137,7 @@ let failures = 0;
 const results = [];
 function check(name, ok, extra = '') { results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ' — ' + extra : ''}`); if (!ok) failures++; }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_CHANNEL ? {channel:process.env.CHROME_CHANNEL} : {});
 async function open(stub, hash = '') {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -150,6 +160,7 @@ try {
     sample.workspaces[0].shopName = 'Shop mẫu';
     sample.fx.rates.KRW = 18.4;
     const { ctx, page, pageErrors } = await open(sample, '#/cai-dat');
+    await page.click('#cfg-rate summary');
     await page.waitForSelector('#fx-CNY');
     await page.screenshot({ path: path.join(SHOTS, 'ty-gia.png') });
     await page.fill('#fx-CNY', '3950');
@@ -200,7 +211,7 @@ try {
     check('XSS name renders as text', (await page.locator('.order-card .name').first().textContent()).includes('<img src=x onerror') && (await page.locator('.order-card img').count()) === 0 && !(await page.evaluate(() => window.__xss)));
     let w = await noHScroll(page); check('no horizontal scroll: Hôm nay', w.sw <= w.iw, `${w.sw}<=${w.iw}`);
     const tabs = await page.$$eval('.tab', (n) => n.map((x) => x.textContent.trim() + '>' + x.getAttribute('href')));
-    check('tab bar has four items, Bài đăng -> studio', tabs.length === 4 && tabs[2] === 'Bài đăng>../studio-staging/', tabs.join(' | '));
+    check('shared five tabs', tabs.length === 5 && tabs[2] === 'Kho đồ>../studio-staging/#/kho-do' && tabs[3] === 'Bài viết>../studio-staging/#/bai-viet', tabs.join(' | '));
     const small = await page.$$eval('.tab, .btn, .chip', (n) => n.filter((x) => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 44).length);
     check('touch targets >= 44px (tabs, buttons)', small === 0, `${small} too small`);
     await page.screenshot({ path: path.join(SHOTS, 'hom-nay.png') });
@@ -253,11 +264,57 @@ try {
     await page.waitForSelector('#ed-form');
     check('"+ Lên đơn mới" opens the new-order editor', page.url().endsWith('#/don/moi') && (await page.inputValue('[data-f="orderCode"]')) === 'CD-004');
 
+    await page.click('a[href="#/hom-nay"]');
+    await page.click('.codi-fin-link');
+    await page.waitForSelector('.metric .amt');
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+    for (const width of [320,390,768,1280]) {
+      await page.setViewportSize({width,height:844});
+      const {sw,iw}=await noHScroll(page);
+      check('no finance overflow at '+width,sw<=iw);
+    }
+    await page.setViewportSize({width:390,height:844});
+    await page.screenshot({ path: path.join(SHOTS, 'tai-chinh.png'), animations: 'disabled' });
+    check('finance only counts completed sales', /240.000/.test(await page.innerText('.metric .amt')));
+    await page.click('[data-a="record"]');
+    await page.fill('#in-value','100000');
+    await page.fill('#in-note','<img src=x onerror="window.__xss=1">');
+    await page.click('#foot button');
+    await page.waitForSelector('[data-a="entry:0"]');
+    check('expense lowers profit', /140.000/.test(await page.innerText('.metric .amt')));
+    await page.click('[data-a="fin:1"]');
+    await page.selectOption('#ledgerType','1');
+    check('filter income', await page.locator('[data-a="entry:0"]').count()===0);
+    await page.selectOption('#ledgerType','2');
+    check('filter expenses', await page.locator('[data-a="entry:0"]').count()===1);
+    check('manual notes inert',await page.locator('[data-a="entry:0"] img').count()===0);
+    await page.click('[data-a="entry:0"]');
+    await page.selectOption('#cat','3');
+    await page.evaluate(()=>window.__STUB.conflict=true);
+    await page.click('#foot button');
+    await page.waitForSelector('#err:not([hidden])');
+    check('stale write leaves draft',await page.inputValue('#in-value')==='100000');
+    await page.evaluate(()=>window.__STUB.conflict=false);
+    await page.click('#foot button');
+    await page.click('[data-a="fin:0"]');
+    check('purchase is cash only',/240.000/.test(await page.innerText('.metric .amt')));
+    await page.click('[data-a="entry:0"]');
+    await page.click('[data-a="remove:0"]');
+    await page.click('#foot button');
+    await page.waitForSelector('[data-a="entry:0"]',{state:'detached'});
+    check('finance changes pinned to shop', (await calls(page)).filter(x=>x[0]==='finance'&&x[1]==='w1').length===4);
+    await page.click('[data-a="fin:2"]');
+    check('sale deep link', await page.locator('[data-a="order:o3"]').count()===1);
+
     // Cài đặt
     await page.click('.tab[data-tab="cai-dat"]');
+    await page.waitForSelector('#cfg-main');
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+    await page.screenshot({path:path.join(SHOTS,'settings-hub.png')});
+    await page.click('#cfg-main summary');
     await page.waitForSelector('#form-settings');
     check('settings prefilled', (await page.inputValue('#s-name')) === 'Shop Mai' && (await page.inputValue('#s-bank')) === 'VCB');
-    check('members note, no invite form', /mời qua Codi Studio/.test(await page.innerText('main')) && (await page.locator('main input[type=email]').count()) === 0);
+    check('membership settings link', /Thành viên và quyền/.test(await page.innerText('main')) && (await page.locator('main input[type=email]').count()) === 0);
     w = await noHScroll(page); check('no horizontal scroll: Cài đặt', w.sw <= w.iw, `${w.sw}<=${w.iw}`);
     await page.screenshot({ path: path.join(SHOTS, 'cai-dat.png'), fullPage: true });
     await page.fill('#s-acc', '12ab');
@@ -269,6 +326,7 @@ try {
     check('saveSettings called with workspace id from the shop list', (await calls(page)).find((c) => c[0] === 'saveSettings')[1].workspaceId === 'w1');
     const writes = async () => (await calls(page)).filter(([name]) => name === 'setFxOverride').map(([,args]) => args);
     check('fx table shows pinned currencies immediately', await page.locator('#fx-CNY').count() === 1 && await page.locator('#fx-KRW').count() === 1);
+    await page.click('#cfg-rate summary');
     await page.waitForSelector('#fx-CNY', {timeout: 3000});
     check('fx shows automatic and fixed rates', (await page.inputValue('#fx-USD')) === '25400' &&
       (await page.inputValue('#fx-CNY')) === '3650' && (await page.inputValue('#fx-JPY')) === '165,5');
@@ -487,6 +545,7 @@ try {
     await page.click('.tab[data-tab="cai-dat"]');
     await page.waitForSelector('dialog#dlg-ask[open]');
     await page.click('#ask-ok');
+    await page.click('#cfg-main summary');
     await page.waitForSelector('#form-settings');
     check('confirming leaves through the tab bar', page.url().endsWith('#/cai-dat'));
     await ctx.close();
@@ -550,6 +609,48 @@ try {
     check('unknown order id shows a calm message', true);
     await ctx.close();
   }
+  // Cross-page navigation with local substitutes for CDN and network requests.
+  {
+    const sample = data();
+    sample.workspaces[0].shopName = 'Shop Mai';
+    const { ctx, page, pageErrors } = await open(sample);
+    await page.click('.codi-fin-link');
+    await page.waitForSelector('.metric .amt');
+    await page.screenshot({ path: path.join(SHOTS,'finance-report.png'), animations:'disabled' });
+    await page.click('#tabbar [data-tab="cai-dat"]');
+    await page.waitForSelector('#cfg-main');
+    await page.screenshot({ path: path.join(SHOTS,'settings.png') });
+    await page.addInitScript(() => { window.lucide = { createIcons(){} }; window.tailwind = {}; });
+    await page.route('https://esm.sh/**', r => r.fulfill({ contentType:'text/javascript',
+      headers: {'Access-Control-Allow-Origin':'*'}, body:`
+        export function createClient() {
+          return {
+            auth: {getSession: async()=>({data:{session:{user:{email:'owner@example.test'},access_token:'mock'}}})},
+            rpc: async name=>({data: ({
+              my_studio_workspaces:[{workspace_id:'w1',shop_name:'Shop Mai',role:'owner'}],
+              studio_pricing:{name:'Shop Mai',rate:3950},
+              request_studio_access:{status:'member',role:'owner'}
+            })[name]||[]})
+          };
+        }` }));
+    await page.route('**/functions/v1/studio-api',r=>r.fulfill({
+      headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},
+      json:{state:null,posts:[],inbox:[],role:'owner',revision:1}
+    }));
+    await page.click('.tab[data-tab="bai-dang"]');
+    await page.waitForFunction(()=>document.querySelector('#studio-nav [aria-current]')?.dataset.tabBtn==='drafts');
+    await page.evaluate(()=>window.switchTab('schedule'));
+    check('schedule belongs to posts', (await page.locator('#studio-nav [aria-current]').getAttribute('data-tab-btn'))==='drafts');
+    await page.click('#studio-nav [data-tab-btn="settings"]');
+    await page.waitForSelector('#cfg-main');
+    check('posts open shared settings',page.url().endsWith('/don-hang-staging/#/cai-dat'));
+    await page.click('[href="../studio-staging/#/content"]');
+    await page.waitForFunction(()=>document.getElementById('set-rate')?.value==='3950');
+    check('Studio pricing comes from the shared shop',await page.inputValue('#set-shop-name')==='Shop Mai' &&
+      await page.evaluate(()=>sessionStorage.getItem('codi_active_workspace'))==='w1');
+    check('navigation has no page errors',pageErrors.length===0,pageErrors.join(' / '));
+    await ctx.close();
+  }
   // ---- two shops -> picker
   {
     const s = data(); s.workspaces = [{ id: 'w1', shopName: 'Shop A' }, { id: 'w2', shopName: '<i>Shop B</i>' }]; s.active = null;
@@ -589,6 +690,7 @@ try {
     const { ctx, page, pageErrors } = await open(s);
     await page.waitForSelector('#fab');
     await page.click('.tab[data-tab="cai-dat"]');
+    await page.click('#cfg-import summary');
     await page.waitForSelector('#imp-local');
     const sizes = await page.evaluate(() => ['imp-local', 'imp-file-btn'].map((id) => document.getElementById(id).getBoundingClientRect().height));
     check('import buttons are >= 44px tall', sizes.every((h) => h >= 44), sizes.join(','));
@@ -681,7 +783,10 @@ try {
     const { ctx, page, pageErrors } = await open(s);
     await page.waitForSelector('#fab');
     await page.click('.tab[data-tab="cai-dat"]');
+    await page.click('#cfg-import summary');
     await page.waitForSelector('#imp-local');
+    await page.click('#cfg-main summary');
+    await page.click('#cfg-rate summary');
     check('I6 setup: shop fields start empty', (await page.inputValue('#s-acc')) === '' && (await page.inputValue('#s-name')) === '');
     await page.fill('#fx-CNY', '3980');
     await page.setInputFiles('#imp-file', file);

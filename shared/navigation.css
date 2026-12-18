@@ -1,0 +1,132 @@
+/* Same navigation geometry on the two staging entry points. */
+nav#tabbar,
+nav#studio-nav {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  padding: 6px 5px calc(6px + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  background: #fff;
+  border-top: 1px solid #e7e7ef;
+  z-index: 35;
+}
+body:not([data-mode='app']) nav#tabbar {
+  display: none;
+}
+#studio-nav > :is(a, button),
+#tabbar > .tab {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+  font:
+    650 11px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Arial,
+    sans-serif;
+  border-radius: 13px;
+  min-height: 55px;
+  text-decoration: none;
+  color: #666881;
+}
+#studio-nav [aria-current='page'],
+#tabbar .tab[aria-current='page'] {
+  background: #eeebff;
+  color: #5843cf;
+}
+#studio-nav svg,
+#tabbar .ic {
+  height: 21px;
+  width: 21px;
+}
+.codi-settings {
+  display: grid;
+  gap: 10px;
+}
+.codi-settings > details,
+.codi-settings > a,
+.codi-settings > section {
+  background: white;
+  border-radius: 16px;
+  border: 1px solid #e7e7ef;
+  padding: 0 15px;
+  min-width: 0;
+}
+.codi-settings summary,
+.codi-settings > a,
+.codi-settings > section > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 14px;
+  gap: 8px;
+}
+.codi-settings summary::-webkit-details-marker {
+  display: none;
+}
+.codi-settings summary:after,
+.codi-settings a:after {
+  content: '›';
+  color: #5843cf;
+  font-size: 22px;
+}
+.codi-settings details[open] summary:after {
+  transform: rotate(90deg);
+}
+.codi-settings details[open] {
+  padding-bottom: 16px;
+}
+.codi-settings section > a + a {
+  border-top: 1px solid #efeff6;
+}
+.codi-settings > h3 {
+  font-size: 13px;
+  color: #656880;
+  margin: 10px 3px 0;
+}
+.codi-fin-link {
+  display: grid;
+  gap: 6px;
+  background: linear-gradient(120deg, #372877, #583ec5);
+  padding: 16px 18px;
+  color: white;
+  border-radius: 18px;
+  margin-bottom: 14px;
+}
+.codi-fin-link b {
+  display: flex;
+  justify-content: space-between;
+}
+.codi-fin-link span {
+  font-size: 13px;
+}
+.shell:has(#finance) {
+  max-width: 992px;
+}
+.codi-links {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.codi-links a {
+  background: #eeebff;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: #4936b5;
+  min-height: 46px;
+  font-size: 13px;
+  font-weight: 650;
+}

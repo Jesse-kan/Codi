@@ -105,7 +105,11 @@ export function mountFxSettings(root, { fx, workspaceId, write, current, toast }
     const failed = [];
     results.forEach((result, i) => {
       const { code, vndPerUnit } = changes[i];
-      if (result.status === 'rejected') { failed.push(code); return; }
+      if (result.status === 'rejected' || result.value?.code !== code ||
+          result.value.vnd_per_unit !== vndPerUnit) {
+        failed.push(code);
+        return;
+      }
       if (vndPerUnit === null) delete overrides[code];
       else overrides[code] = vndPerUnit;
       drafts.delete(code);

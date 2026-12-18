@@ -238,12 +238,13 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
 
   // Order + children via embedding (1 query) and the latest activity (1 query), in parallel.
   // Result mirrors the RPC order json (items, tracking, payments, open_reports, last_activity) plus `activity`.
-  async function getOrder(id) {
+  async function getOrder(id, workspaceId) {
+    const inShop = q => workspaceId ? q.eq('workspace_id', workspaceId) : q;
     const c = await getClient();
     const select = `${ORDER_COLUMNS},order_items(${ITEM_COLUMNS}),order_tracking(${TRACKING_COLUMNS}),order_payments(${PAYMENT_COLUMNS}),payment_reports(${REPORT_COLUMNS})`;
     const [o, a] = await Promise.all([
-      query(c.from('orders').select(select).eq('id', id).eq('payment_reports.status', 'open').maybeSingle()),
-      query(c.from('order_activity').select(ACTIVITY_COLUMNS).eq('order_id', id)
+      query(inShop(c.from('orders').select(select).eq('id', id)).eq('payment_reports.status', 'open').maybeSingle()),
+      query(inShop(c.from('order_activity').select(ACTIVITY_COLUMNS).eq('order_id', id))
         .order('at', { ascending: false }).order('id', { ascending: false }).limit(ACTIVITY_LIMIT)),
     ]);
     const row = o.data;

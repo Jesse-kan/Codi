@@ -56,9 +56,11 @@ export const confirmDeposit = async (a) => { log('confirmDeposit', a); if (S().f
 export const confirmSettlement = async (a) => { log('confirmSettlement', a); };
 export const saveSettings = async (a) => { log('saveSettings', a); Object.assign(S().settings, a.settings); };
 export const setFxOverride = async (a) => { log('setFxOverride', a);
+  if (S().noFxReceipt === a.code) return null;
   if (S().failFx === a.code) throw new Error('Lỗi kết nối');
   if (a.vndPerUnit === null) delete S().fx.overrides[a.code];
-  else S().fx.overrides[a.code] = a.vndPerUnit; };
+  else S().fx.overrides[a.code] = a.vndPerUnit;
+  return { code: a.code, vnd_per_unit: a.vndPerUnit }; };
 export const telegramTest = async (id) => { log('telegramTest', id); };
 export const getOrder = async (id) => { log('getOrder', id); const d = S().details?.[id]; return d ? JSON.parse(JSON.stringify(d)) : null; };
 export const saveOrder = async (a) => { log('saveOrder', a);
@@ -144,7 +146,10 @@ const calls = (page) => page.evaluate(() => window.__calls ?? []);
 
 try {
   {
-    const { ctx, page, pageErrors } = await open(data(), '#/cai-dat');
+    const sample = data();
+    sample.workspaces[0].shopName = 'Shop mẫu';
+    sample.fx.rates.KRW = 18.4;
+    const { ctx, page, pageErrors } = await open(sample, '#/cai-dat');
     await page.waitForSelector('#fx-CNY');
     await page.screenshot({ path: path.join(SHOTS, 'ty-gia.png') });
     await page.fill('#fx-CNY', '3950');
@@ -152,6 +157,11 @@ try {
     await page.waitForSelector('#dlg-ask[open]', { timeout: 3000 });
     await page.click('#ask-cancel');
     check('fx unsaved edits survive cancelled navigation', await page.inputValue('#fx-CNY') === '3950');
+    await page.evaluate(() => { window.__STUB.noFxReceipt = 'CNY'; });
+    await page.click('#fx-save');
+    check('fx an empty RPC receipt never counts as success', /CNY/.test(await page.innerText('#fx-error')) &&
+      await page.isEnabled('#fx-save'));
+    await page.evaluate(() => { window.__STUB.noFxReceipt = null; });
     await page.fill('#fx-q', 'EUR');
     await page.selectOption('#mode-EUR', 'fixed');
     await page.fill('#fx-EUR', '28000');
@@ -163,6 +173,13 @@ try {
     await page.waitForSelector('#ed-rate');
     check('fx new order uses newly saved default', await page.inputValue('#ed-rate') === '3950');
     await page.fill('#ed-rate', '4100');
+    await page.fill('[data-it="0"][data-f="unitPrice"]', '100');
+    await page.fill('[data-it="0"][data-f="name"]', 'Áo');
+    await page.click('#ed-save');
+    await page.waitForSelector('#ed-more');
+    check('fx custom rate saved on just one order', (await calls(page)).find(([name]) => name === 'saveOrder')[1].order.exchange_rate === 4100);
+    await page.evaluate(() => { location.hash = '#/don/moi'; });
+    await page.waitForFunction(() => document.querySelector('#ed-rate')?.value === '3950');
     check('fx per-order edit leaves shop rate alone', await page.evaluate(() => window.__STUB.fx.overrides.CNY === 3950));
     await page.evaluate(() => { location.hash = '#/don/o1'; });
     await page.waitForFunction(() => document.querySelector('[data-f="orderCode"]')?.value === 'CD-001');
@@ -666,8 +683,10 @@ try {
     await page.click('.tab[data-tab="cai-dat"]');
     await page.waitForSelector('#imp-local');
     check('I6 setup: shop fields start empty', (await page.inputValue('#s-acc')) === '' && (await page.inputValue('#s-name')) === '');
+    await page.fill('#fx-CNY', '3980');
     await page.setInputFiles('#imp-file', file);
     await page.waitForFunction(() => document.getElementById('s-acc') && document.getElementById('s-acc').value === '99887766', null, { timeout: 15000 });
+    check('fx unsaved rates survive importing missing shop fields', await page.inputValue('#fx-CNY') === '3980');
     check('I6: form inputs show the imported shop info', (await page.inputValue('#s-name')) === 'Shop Cũ' && (await page.inputValue('#s-phone')) === '0909 111 222' && (await page.inputValue('#s-bank')) === 'MB' && (await page.inputValue('#s-owner')) === 'NGUYEN A' && (await page.inputValue('#s-policy')) === 'Cọc 50%');
     check('I6: header shows the imported shop name', (await page.textContent('#shop-name')) === 'Shop Cũ');
     check('I6: import result still visible after the re-render', /Đã chuyển 1 đơn/.test(await page.innerText('#imp-result')));

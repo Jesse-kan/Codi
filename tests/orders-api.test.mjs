@@ -486,3 +486,15 @@ test('a different shop selected in another tab cannot supply rates or settings t
   assert.ok(c.log.find(t => t.table === 'fx_overrides').calls.some(
     ([op, field, value]) => op === 'eq' && field === 'workspace_id' && value === WS2));
 });
+
+test('getOrder filters the linked order and its history to the shop supplying FX rates', async () => {
+  const data = [{ id: 'other', workspace_id: WS2 }];
+  const onlyMatching = calls => ({
+    data: calls.some(([op, field, id]) => op === 'eq' && field === 'workspace_id' && id === WS1)
+      ? null : data[0], error: null,
+  });
+  const c = fakeClient({ tables: { orders: onlyMatching } });
+  assert.equal(await api(c).getOrder('other', WS1), null);
+  assert.ok(c.log.find(t => t.table === 'order_activity').calls.some(
+    ([op, field, id]) => op === 'eq' && field === 'workspace_id' && id === WS1));
+});

@@ -415,7 +415,9 @@
     async function renderEditor(id, tk) {
       screen.innerHTML = '<p class="empty">Đang tải...</p>';
       const isNew = id === 'moi';
-      const [fx, cfg] = await Promise.all([api.getFxData(S.ws.id), api.getSettings(S.ws.id)]);
+      const workspaceId = S.ws.id;
+      const [fx, cfg] = await Promise.all([api.getFxData(workspaceId), api.getSettings(workspaceId)]);
+      if (tk !== S.nav) return;
       let order = null, form;
       if (isNew) {
         const all = await api.listOrders();
@@ -423,7 +425,7 @@
         const eff = effectiveRate(form.currency, fx.rates, fx.overrides);
         form.rate = eff ? formatRateInput(eff.vndPerUnit) : '';
       } else {
-        order = await api.getOrder(id);
+        order = await api.getOrder(id, workspaceId);
         if (!order) {
           if (tk !== S.nav) return;
           showHero('Không tìm thấy đơn', 'Đơn này không tồn tại hoặc không thuộc shop đang chọn.', '<a class="btn btn-ghost" href="#/don-hang">Về danh sách đơn</a>');
@@ -1210,7 +1212,7 @@
             try { res = await importWithDuplicateRetry(mapped.orders, (orders) => api.importLegacyOrders({ workspaceId: wsId, orders })); }
             catch (ex) { failure = ex; res = { notes: [], ...(ex.partial || { inserted: 0, skipped: 0, skipped_reasons: [], warnings: [] }) }; }
           }
-          let shopNote = null, shopWarn = [], refill = false;
+          let shopNote = null, shopWarn = [], refill = null;
           if (!failure && Object.keys(mapped.settings).length) {
             try {
               sameShop();
@@ -1223,7 +1225,7 @@
               if (Object.keys(v.fill).length) {
                 await api.saveSettings({ workspaceId: wsId, settings: v.fill });
                 if (v.fill.shop_name && S.ws && S.ws.id === wsId) { S.ws = { ...S.ws, shopName: v.fill.shop_name }; setShopName(v.fill.shop_name); }
-                shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = true;
+                shopNote = 'Đã bổ sung thông tin shop còn trống từ app cũ (xem lại ở phần trên).'; refill = v.fill;
               }
             } catch { shopNote = 'Chưa bổ sung được thông tin shop từ app cũ, bạn có thể nhập tay ở phần trên.'; }
           }
@@ -1235,7 +1237,14 @@
           parts.push({ title: 'Đơn chưa chuyển được', list: [...reasons.map(skippedReasonText), ...imgFailed.map(imageFailureText)] });
           parts.push({ title: 'Đã điều chỉnh khi chuyển', list: [...mapped.warnings, ...imgWarn, ...(res.notes || []), ...shopWarn, ...(res.warnings || []).map(serverWarningText)] });
           showImport(parts);
-          if (refill && $('form-settings')) await renderSettings(S.nav); // form shows the imported values, so "Lưu cài đặt" cannot wipe them
+          // Refresh only fields filled by this import. Rebuilding the whole page drops FX drafts.
+          if (refill && S.ws?.id === wsId && $('form-settings')) {
+            const fields = { shop_name: 's-name', shop_phone: 's-phone', deposit_policy: 's-policy',
+              bank_id: 's-bank', bank_number: 's-acc', bank_owner: 's-owner' };
+            for (const [key, id] of Object.entries(fields)) {
+              if (key in refill) v(id, refill[key]);
+            }
+          }
           toast(failure ? 'Chuyển đơn bị gián đoạn, xem chi tiết bên dưới.' : `Đã chuyển ${res.inserted} đơn.`, failure ? 'error' : 'ok');
         } catch (ex) {
           showImport([{ text: errText(ex), cls: 'err' }]);

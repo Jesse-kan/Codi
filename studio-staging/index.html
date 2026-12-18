@@ -131,19 +131,20 @@
 
     <!-- Top Brand Strip -->
     <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-900 to-indigo-600 flex items-center justify-center shadow-sm">
+      <div class="flex min-w-0 flex-1 items-center gap-2.5">
+        <div class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-slate-900 via-indigo-900 to-indigo-600 flex items-center justify-center shadow-sm">
           <i data-lucide="sparkles" class="w-4 h-4 text-white"></i>
         </div>
-        <div>
-          <h1 class="text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">Codi Studio</h1>
-          <p id="header-shop-subtitle" class="text-[11px] font-medium text-slate-500 mt-0.5">Tiệm Đồ Tối Giản</p>
+        <div class="min-w-0">
+          <h1 class="truncate text-[15px] font-extrabold tracking-tight text-slate-900 leading-none">Codi Studio</h1>
+          <p id="header-shop-subtitle" class="truncate text-[11px] font-medium text-slate-500 mt-0.5">Tiệm Đồ Tối Giản</p>
         </div>
       </div>
-      <div class="flex items-center gap-1.5">
-        <button type="button" onclick="switchTab('settings')" id="header-n8n-status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button type="button" id="shop-switcher-btn" onclick="openShopPicker()" aria-label="Chọn hoặc tạo shop" class="hidden items-center gap-1 min-h-[44px] min-w-0 max-w-[7rem] sm:max-w-[7.5rem] px-3 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition active:scale-95"><span id="shop-switcher-name" class="min-w-0 truncate"></span><span aria-hidden="true" class="shrink-0 text-slate-400">&#9662;</span></button>
+        <button type="button" onclick="switchTab('settings')" id="header-n8n-status" aria-label="Trạng thái đồng bộ. Mở Cài đặt" class="inline-flex shrink-0 items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/80 transition active:scale-95">
           <span id="header-n8n-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-          <span id="header-n8n-text">Chế độ Demo</span>
+          <span id="header-n8n-text" class="hidden sm:inline">Chế độ Demo</span>
         </button>
       </div>
     </header>
@@ -670,6 +671,35 @@
       </div>
     </div>
   </dialog>
+  <!-- ==================== SHOP PICKER DIALOG ==================== -->
+  <dialog id="shop-picker-dialog" class="w-[min(90vw,24rem)] rounded-2xl bg-white p-5 shadow-xl backdrop:bg-slate-950/60">
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-extrabold text-slate-900">Chọn shop</h2>
+        <button type="button" aria-label="Đóng" onclick="document.getElementById('shop-picker-dialog').close()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
+      </div>
+      <div id="shop-picker-list" class="space-y-1 max-h-56 overflow-y-auto"></div>
+      <button type="button" id="shop-picker-add-btn" onclick="openCreateShopModal()" class="hidden w-full min-h-[44px] rounded-xl border border-dashed border-indigo-300 py-2 text-sm font-bold text-indigo-600 hover:bg-indigo-50 transition">+ Tạo shop mới</button>
+      <p id="shop-picker-limit" class="hidden text-xs text-slate-500">Bạn đã có 10 shop, đây là giới hạn.</p>
+    </div>
+  </dialog>
+
+  <!-- ==================== CREATE SHOP DIALOG ==================== -->
+  <dialog id="create-shop-dialog" class="w-[min(90vw,24rem)] rounded-2xl bg-white p-5 shadow-xl backdrop:bg-slate-950/60">
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-extrabold text-slate-900">Tạo shop mới</h2>
+        <button type="button" aria-label="Đóng" onclick="document.getElementById('create-shop-dialog').close()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">✕</button>
+      </div>
+      <form id="create-shop-form" class="space-y-3" onsubmit="submitCreateShop(event)">
+        <label class="block text-sm font-bold text-slate-700" for="new-shop-name">Tên shop <span class="font-normal text-slate-400">(tối đa 120 ký tự)</span></label>
+        <input id="new-shop-name" type="text" required maxlength="120" autocomplete="off" placeholder="VD: Shop Thời Trang B" class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+        <p id="new-shop-status" role="status" class="text-xs text-rose-600"></p>
+        <button id="btn-create-shop-submit" type="submit" class="w-full min-h-[44px] rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white disabled:opacity-50">Tạo shop</button>
+      </form>
+    </div>
+  </dialog>
+
   <script>
 window.CODI_CLOUD = {
   url: 'https://eacmockbnbtamfsxrmmc.supabase.co',
@@ -680,13 +710,12 @@ window.CODI_CLOUD = {
   <script>
 (() => {
   const config = window.CODI_CLOUD;
-  // The stored active shop is honoured only when it is the shop this page is configured for
-  // (studio-api serves a single workspace); anything else falls back to CODI_CLOUD.workspaceId.
-  const workspaceId = () => {
-    let stored = null;
-    try { stored = localStorage.getItem("codi_active_workspace"); } catch { /* blocked storage */ }
-    return stored && stored === config.workspaceId ? stored : config.workspaceId;
-  };
+  // The shop every request targets. The page picks it (pickWorkspace) once the shop list is loaded and calls
+  // setActiveWorkspace(); until then, and for a person who belongs to no shop yet (the join request goes to the
+  // configured shop), requests use CODI_CLOUD.workspaceId. localStorage is NOT read or written here: the key
+  // codi_active_workspace is shared with the owner Orders page and only changes when the person switches shop.
+  let activeId = null;
+  const workspaceId = () => activeId || config.workspaceId;
   if (!config?.url || !config.publishableKey || !workspaceId()) return;
 
   let clientPromise;
@@ -699,7 +728,10 @@ window.CODI_CLOUD = {
     return data.session;
   }
 
-  async function request(action, fields = {}) {
+  // `workspace` pins the shop for an action that started earlier (it may have waited for a save): without it the id
+  // is read now, BEFORE the session lookup, so a shop switch that lands during the await cannot redirect the request.
+  async function request(action, fields = {}, workspace = null) {
+    const targetId = workspace || workspaceId();
     const login = await session();
     if (!login) throw new Error("Cần đăng nhập Codi Studio.");
     let response;
@@ -711,7 +743,7 @@ window.CODI_CLOUD = {
           apikey: config.publishableKey,
           "content-type": "application/json"
         },
-        body: JSON.stringify({ ...fields, action, workspace_id: workspaceId() })
+        body: JSON.stringify({ ...fields, action, workspace_id: targetId })
       });
     } catch {
       throw new Error("Không kết nối được máy chủ Studio. Kiểm tra mạng rồi thử lại.");
@@ -771,6 +803,8 @@ window.CODI_CLOUD = {
     const failure = new Error(missing
       ? (name === "set_studio_ai_provider"
         ? "Máy chủ chưa cài phần chọn nhà cung cấp AI. Báo chủ shop chạy migration mới."
+        : name === "my_studio_workspaces" || name === "create_my_shop"
+        ? "Máy chủ chưa cài phần nhiều shop. Báo chủ shop chạy migration mới."
         : "Máy chủ chưa cài phần quản lý thành viên. Báo chủ shop chạy migration mới.")
       : accessErrors[code] || "Chưa xử lý được yêu cầu thành viên. Thử lại sau.");
     failure.code = missing ? "MISSING" : code;
@@ -836,7 +870,11 @@ window.CODI_CLOUD = {
     listMembers: () => rpc("list_studio_members", { ws: workspaceId() }),
     setMemberRole: (uid, role) => rpc("set_studio_member_role", { ws: workspaceId(), uid, role }),
     removeMember: (uid) => rpc("remove_studio_member", { ws: workspaceId(), uid }),
-    setAiProvider: (provider) => rpc("set_studio_ai_provider", { ws: workspaceId(), provider })
+    setAiProvider: (provider) => rpc("set_studio_ai_provider", { ws: workspaceId(), provider }),
+    setActiveWorkspace(id) { activeId = typeof id === "string" && id.trim() ? id.trim() : null; },
+    activeWorkspace: () => workspaceId(),
+    listWorkspaces: () => rpc("my_studio_workspaces", {}),
+    createShop: (name) => rpc("create_my_shop", { p_name: name })
   };
 })();
 </script>
@@ -1017,6 +1055,26 @@ window.CODI_CLOUD = {
       let saveTimer;
       let refreshTimer;
       let cloudLoading = false;
+      let switching = false; // true from the moment a shop switch starts until the new shop is loaded (or the switch is undone)
+      let pullApplied = false; // set by pullCloud once the shop data has replaced `state`
+      // Bumped every time the open shop changes (or a switch starts or is undone). An action remembers the value it started
+      // with (beginAction) and checks it after each await: a different value means the answer belongs to another shop.
+      let shopEpoch = 0;
+
+      function setOpenShop(id) { cloud.setActiveWorkspace(id); shopEpoch++; }
+
+      function actionScope() { return { ws: cloud ? cloud.activeWorkspace() : null, epoch: shopEpoch }; }
+      const scopeIsStale = (scope) => scope.epoch !== shopEpoch;
+
+      // Start of a user action that talks to the server. Returns its scope, or null (with a toast) while a switch is running.
+      function beginAction() {
+        if (cloud && switching) { showToast('Đang chuyển shop, thử lại sau giây lát.', 'error'); return null; }
+        return actionScope();
+      }
+
+      function toastStale(done) {
+        showToast(done + ' ở shop trước, bạn đã chuyển sang shop khác. Mở lại shop đó để xem kết quả.', 'error');
+      }
       let tempUploadedFile = null;
 
       function syncStatus(message) {
@@ -1056,12 +1114,15 @@ window.CODI_CLOUD = {
         return writeQueue;
       }
 
-      async function pullCloud() {
-        if (cloudLoading || unsaved || cloudRevision === null && !cloudRole) return;
+      // Returns true once the shop data has replaced `state`. forSwitch is passed only by switchToShop(): every other
+      // caller (timer, refresh button) stays out while a switch is running.
+      async function pullCloud(forSwitch = false) {
+        if (cloudLoading || (switching && !forSwitch) || unsaved || cloudRevision === null && !cloudRole) return false;
         cloudLoading = true;
+        pullApplied = false;
         try {
           const shared = await cloud.request('read');
-          if (unsaved) return;
+          if (unsaved) return false;
           cloudRevision = shared.revision;
           cloudRole = shared.role;
           aiShopProvider = shared.ai_provider === 'claude' ? 'claude' : 'gemini';
@@ -1081,9 +1142,10 @@ window.CODI_CLOUD = {
             try { return { ...item, image: await cloud.signedImage(item.imagePath) }; }
             catch { return { ...item, image: '' }; }
           }));
-          if (unsaved) return;
+          if (unsaved) return false;
           state = { settings: { ...DEFAULT_DATA.settings, ...snapshot.settings },
             products, drafts: snapshot.drafts.filter(item => !scheduledIds.has(item.id)), scheduled: posts };
+          pullApplied = true;
           document.getElementById('studio-migrate').classList.toggle('hidden', cloudHasData || cloudRole !== 'owner');
           document.getElementById('header-shop-subtitle').textContent = state.settings.shopName;
           renderCurrentScreen();
@@ -1093,6 +1155,7 @@ window.CODI_CLOUD = {
             unsaved = true;
             await flushCloud();
           }
+          return true;
         } finally {
           cloudLoading = false;
         }
@@ -1140,6 +1203,24 @@ window.CODI_CLOUD = {
       let loginMode = 'in';
       let pendingCount = 0;
       let cloudStarted = false;
+      let accountEmail = '';
+      let membersEpoch = 0; // bumped by renderAccountUi: a members answer started before it is for the previous shop
+
+      // The account line and the members panel depend on the role in the OPEN shop: call again after every switch.
+      function renderAccountUi() {
+        document.getElementById('studio-account-info').textContent =
+          accountEmail + ' - quyền: ' + (ROLE_LABELS[cloudRole] || cloudRole);
+        document.getElementById('studio-members').classList.toggle('hidden', cloudRole !== 'owner');
+        // Always empty the lists first: the rows on screen belong to the PREVIOUS shop, and the new shop's list may be
+        // slow or fail. Bumping the epoch also makes any answer still on its way for the old shop drop itself.
+        membersEpoch++;
+        document.getElementById('studio-pending-list').innerHTML = '';
+        document.getElementById('studio-member-list').innerHTML = '';
+        document.getElementById('studio-pending-count').textContent = '';
+        document.getElementById('studio-members-status').textContent = '';
+        setSettingsBadge(0);
+        if (cloudRole === 'owner') loadStudioMembers().catch(error => syncStatus(error.message));
+      }
 
       // Write buttons ([data-write]) are hidden for a viewer by the body.role-viewer CSS rule. The server refuses the write anyway (403).
       function applyRoleUi() {
@@ -1178,10 +1259,12 @@ window.CODI_CLOUD = {
       };
 
       // One AI call. The owner's per-call pick is sent as `provider` and then forgotten; an editor sends nothing.
-      async function aiRequest(action, fields) {
+      // `scope` (from beginAction) pins the call to the shop the person acted in.
+      async function aiRequest(action, fields, scope = null) {
         const extra = cloudRole === 'owner' && aiChoice ? { provider: aiChoice } : {};
-        try { return await cloud.request(action, { ...fields, ...extra }); }
-        finally { aiChoice = null; renderAiPickers(); }
+        const pinned = scope || actionScope();
+        try { return await cloud.request(action, { ...fields, ...extra }, pinned.ws); }
+        finally { if (pinned.epoch === shopEpoch) { aiChoice = null; renderAiPickers(); } }
       }
 
       function renderAiSettings() {
@@ -1266,6 +1349,14 @@ window.CODI_CLOUD = {
       // One place decides what a logged-in person sees: members go in, everyone else waits.
       async function enterStudio() {
         const user = await cloud.user();
+        // Pick the open shop BEFORE asking for access: a person who belongs only to shop B must be recognised in B,
+        // not sent to join the configured shop A. An empty list keeps the configured shop (join request); a failed list stops here.
+        accountEmail = user?.email || '';
+        // A FAILED list is not an empty list: the person may belong to shop B, and asking for access now would file a
+        // join request for the configured shop A. Stop here; trying again (login button or reload) loads the list anew.
+        if (await loadWorkspaces() === 'failed') {
+          throw new Error('Chưa tải được danh sách shop của bạn nên chưa vào Studio, và chưa gửi yêu cầu vào shop nào. Kiểm tra mạng rồi bấm Đăng nhập lại hoặc tải lại trang.');
+        }
         let access;
         try { access = await cloud.access(); }
         catch (error) {
@@ -1287,10 +1378,7 @@ window.CODI_CLOUD = {
         document.getElementById('studio-cloud-controls').classList.remove('hidden');
         document.getElementById('studio-legacy-endpoint').classList.add('hidden');
         document.getElementById('studio-account').classList.remove('hidden');
-        document.getElementById('studio-account-info').textContent =
-          (user?.email || '') + ' - quyền: ' + (ROLE_LABELS[cloudRole] || cloudRole);
-        document.getElementById('studio-members').classList.toggle('hidden', cloudRole !== 'owner');
-        if (cloudRole === 'owner') loadStudioMembers().catch(error => syncStatus(error.message));
+        renderAccountUi();
         if (!cloudStarted) {
           cloudStarted = true;
           refreshTimer = setInterval(() => {
@@ -1312,11 +1400,15 @@ window.CODI_CLOUD = {
       async function loadStudioMembers() {
         if (!cloud || cloudRole !== 'owner') return;
         const status = document.getElementById('studio-members-status');
+        const shop = cloud.activeWorkspace();
+        const epoch = membersEpoch;
+        const current = () => shop === cloud.activeWorkspace() && epoch === membersEpoch;
         try {
           const [queue, members] = await Promise.all([cloud.listAccess(), cloud.listMembers()]);
+          if (!current()) return; // the person switched shop meanwhile: this answer is for the old shop
           status.textContent = '';
           renderMembers(queue || [], members || []);
-        } catch (error) { status.textContent = error.message; }
+        } catch (error) { if (current()) status.textContent = error.message; }
       }
       window.loadStudioMembers = loadStudioMembers;
 
@@ -1458,6 +1550,8 @@ window.CODI_CLOUD = {
       function saveState() {
         if (cloud) {
           if (cloudRole === 'viewer') { showToast('Tài khoản này chỉ xem.', 'error'); return; }
+          // Mid-switch the page still shows the old shop while requests would already go to the new one.
+          if (switching) { showToast('Đang chuyển shop, chưa lưu được. Thử lại sau giây lát.', 'error'); return; }
           unsaved = true;
           syncStatus('Đang chờ đồng bộ…');
           clearTimeout(saveTimer);
@@ -1473,6 +1567,210 @@ window.CODI_CLOUD = {
           showToast('Bộ nhớ trình duyệt đầy, hãy xóa bớt ảnh lớn.', 'error');
         }
       }
+
+      // ==================== SHOP PICKER (GĐ3) ====================
+      // Inline copy of supabase/functions/_shared/studio_shops.mjs (single-file page, no module loader).
+      // tests/studio-shops.test.mjs runs both copies on the same inputs.
+      const SHOP_LIMIT = 10;
+      const MAX_SHOP_NAME = 120;
+
+      function pickWorkspace(list, stored, configured) {
+        const shops = Array.isArray(list) ? list.filter((shop) => shop && typeof shop.workspace_id === 'string') : [];
+        const ids = shops.map((shop) => shop.workspace_id);
+        if (!ids.length) return configured;
+        if (typeof stored === 'string' && ids.includes(stored)) return stored;
+        if (typeof configured === 'string' && ids.includes(configured)) return configured;
+        return ids[0];
+      }
+
+      function cleanShopName(value) {
+        if (typeof value !== 'string') return { ok: false, message: 'Nhập tên shop.' };
+        const name = value.trim().replace(/\s+/g, ' ');
+        if (!name) return { ok: false, message: 'Nhập tên shop.' };
+        if (name.length > MAX_SHOP_NAME) return { ok: false, message: 'Tên shop dài tối đa ' + MAX_SHOP_NAME + ' ký tự.' };
+        return { ok: true, name };
+      }
+
+      function canCreateShop(list) {
+        return Array.isArray(list) && list.some((shop) => shop && shop.role === 'owner');
+      }
+
+      let shopList = [];
+      let shopsLoaded = false;
+      let shopListWarned = false;
+      const readStoredShop = () => { try { return localStorage.getItem('codi_active_workspace'); } catch { return null; } };
+      const SHOP_ERRORS = {
+        FORBIDDEN: 'Chỉ chủ shop mới tạo được shop mới.',
+        SHOP_LIMIT: 'Đã đạt giới hạn ' + SHOP_LIMIT + ' shop.',
+        INVALID_NAME: 'Tên shop không hợp lệ.',
+        NOT_AUTHENTICATED: 'Cần đăng nhập.'
+      };
+
+      // Loads the shops the person belongs to. Returns 'loaded' (the list came back, possibly empty), 'unavailable' (the
+      // server has no my_studio_workspaces yet: single-shop behaviour) or 'failed' (an error: the person's shops are
+      // UNKNOWN, so the caller must not treat the person as having none). The first load that returns shops picks the open
+      // shop (pickWorkspace: the saved one, else the configured one, else the first) and tells studioCloud; later loads
+      // only refresh the list and keep the open shop. codi_active_workspace is shared with the Orders page: never written here.
+      async function loadWorkspaces() {
+        if (!cloud) return 'unavailable';
+        let status = 'loaded';
+        try {
+          shopList = await cloud.listWorkspaces() || [];
+          shopListWarned = false;
+          // An empty first answer picks nothing (the person may be added to a shop later), so the next load can still pick.
+          if (!shopsLoaded && shopList.length) {
+            shopsLoaded = true;
+            setOpenShop(pickWorkspace(shopList, readStoredShop(), window.CODI_CLOUD.workspaceId));
+          }
+        } catch (error) {
+          status = error && error.code === 'MISSING' ? 'unavailable' : 'failed';
+          if (!shopListWarned) {
+            shopListWarned = true;
+            const message = status === 'unavailable'
+              ? error.message
+              : shopsLoaded ? 'Chưa tải được danh sách shop. Đang giữ shop hiện tại.' : 'Chưa tải được danh sách shop của bạn.';
+            syncStatus(message);
+            showToast(message, 'error');
+          }
+        }
+        renderShopSwitcher();
+        return status;
+      }
+      window.loadWorkspaces = loadWorkspaces;
+
+      // The button shows whenever the person can DO something with it: pick between shops, or create one (an owner of a
+      // single shop has nothing to pick, but must still reach "Tạo shop mới").
+      function renderShopSwitcher() {
+        const btn = document.getElementById('shop-switcher-btn');
+        if (!btn) return;
+        const show = Boolean(cloud) && (shopList.length > 1 || canCreateShop(shopList));
+        btn.classList.toggle('hidden', !show);
+        btn.classList.toggle('inline-flex', show);
+        if (!show) return;
+        const shop = shopList.find((s) => s.workspace_id === cloud.activeWorkspace());
+        const name = (shop && shop.shop_name) || 'Chọn shop';
+        document.getElementById('shop-switcher-name').textContent = name;
+        btn.setAttribute('aria-label', 'Chọn hoặc tạo shop. Đang mở: ' + name);
+      }
+
+      window.openShopPicker = function () {
+        const active = cloud.activeWorkspace();
+        const list = document.getElementById('shop-picker-list');
+        list.textContent = '';
+        for (const shop of shopList) {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full min-h-[44px] flex items-center justify-between gap-2 px-3 rounded-xl text-left text-sm font-semibold '
+            + (shop.workspace_id === active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50');
+          if (shop.workspace_id === active) row.setAttribute('aria-current', 'true');
+          const name = document.createElement('span');
+          name.className = 'min-w-0 truncate';
+          name.textContent = shop.shop_name || 'Shop chưa đặt tên';
+          const role = document.createElement('span');
+          role.className = 'shrink-0 text-xs text-slate-400';
+          role.textContent = ROLE_LABELS[shop.role] || shop.role;
+          row.append(name, role);
+          row.addEventListener('click', () => window.switchToShop(shop.workspace_id));
+          list.appendChild(row);
+        }
+        const owned = shopList.filter((s) => s.role === 'owner').length;
+        const canAdd = canCreateShop(shopList) && owned < SHOP_LIMIT;
+        document.getElementById('shop-picker-add-btn').classList.toggle('hidden', !canAdd);
+        document.getElementById('shop-picker-limit').classList.toggle('hidden', !(canCreateShop(shopList) && !canAdd));
+        document.getElementById('shop-picker-dialog').showModal();
+      };
+
+      // Switch the open shop. Returns true when the new shop is loaded, false when nothing changed.
+      // Order matters: ask about unsaved edits, stop every pending save, let a save already running finish against the
+      // OLD shop, and only then point studioCloud at the new one and pull it. If the pull fails the old shop is restored.
+      window.switchToShop = async function (wsId, options = {}) {
+        document.getElementById('shop-picker-dialog').close();
+        const shop = shopList.find((s) => s.workspace_id === wsId);
+        if (!cloud || !shop || wsId === cloud.activeWorkspace()) return false;
+        if (switching || cloudLoading) {
+          showToast('Đang tải dữ liệu, thử lại sau giây lát.', 'error');
+          return false;
+        }
+        if (unsaved && !window.confirm('Có chỉnh sửa chưa đồng bộ ở shop hiện tại. Nếu chuyển shop, các chỉnh sửa này sẽ bị bỏ. Vẫn chuyển shop?')) return false;
+
+        switching = true; // from here no timer, refresh or edit can start a pull or a save
+        shopEpoch++; // an answer to something started in the old shop must not be applied from now on
+        const before = { id: cloud.activeWorkspace(), role: cloudRole, revision: cloudRevision, hasData: cloudHasData,
+          state, aiShopProvider, aiReady, aiChoice, unsaved };
+        let failure = null;
+        let loaded = false;
+        try {
+          clearTimeout(saveTimer);
+          unsaved = false;
+          await writeQueue.catch(() => {}); // a save already running still goes to the old shop
+          clearTimeout(saveTimer);
+          unsaved = false;
+          setOpenShop(wsId);
+          cloudRole = shop.role; // the role in the shop list; pullCloud replaces it with the one `read` returns
+          cloudRevision = null;
+          cloudHasData = false;
+          aiChoice = null;
+          try { loaded = await pullCloud(true); }
+          catch (error) { failure = error; loaded = pullApplied; }
+        } finally {
+          switching = false;
+        }
+        if (!loaded) {
+          setOpenShop(before.id);
+          cloudRole = before.role; cloudRevision = before.revision; cloudHasData = before.hasData;
+          state = before.state; aiShopProvider = before.aiShopProvider; aiReady = before.aiReady; aiChoice = before.aiChoice;
+          applyRoleUi();
+          renderShopSwitcher();
+          if (before.unsaved) saveState(); // the edits are still on screen: schedule their save to the old shop again
+          const message = failure ? failure.message : 'Không tải được shop này. Vẫn giữ shop hiện tại.';
+          syncStatus(message);
+          showToast(message, 'error');
+          return false;
+        }
+        try { localStorage.setItem('codi_active_workspace', wsId); } catch { /* blocked storage */ }
+        applyRoleUi();
+        renderAccountUi();
+        renderShopSwitcher();
+        if (failure) showToast(failure.message, 'error');
+        if (options.announce !== false) showToast('Đã chuyển sang ' + (shop.shop_name || 'shop mới') + '.');
+        return true;
+      };
+
+      window.openCreateShopModal = function () {
+        document.getElementById('shop-picker-dialog').close();
+        document.getElementById('new-shop-name').value = '';
+        document.getElementById('new-shop-status').textContent = '';
+        document.getElementById('create-shop-dialog').showModal();
+      };
+
+      window.submitCreateShop = async function (e) {
+        e.preventDefault();
+        const input = document.getElementById('new-shop-name');
+        const status = document.getElementById('new-shop-status');
+        const check = cleanShopName(input.value);
+        if (!check.ok) { status.textContent = check.message; return; }
+        const btn = document.getElementById('btn-create-shop-submit');
+        btn.disabled = true;
+        status.textContent = 'Đang tạo shop...';
+        try {
+          const result = await cloud.createShop(check.name);
+          document.getElementById('create-shop-dialog').close();
+          await loadWorkspaces();
+          const id = result && result.workspace_id;
+          if (!id) { showToast('Đã tạo shop "' + check.name + '".'); return; }
+          // The list may not have refreshed (network): the shop exists and the caller owns it.
+          if (!shopList.some((s) => s.workspace_id === id)) shopList.push({ workspace_id: id, shop_name: check.name, role: 'owner' });
+          renderShopSwitcher();
+          const switched = await switchToShop(id, { announce: false });
+          showToast(switched
+            ? 'Đã tạo shop "' + check.name + '" và chuyển sang shop này.'
+            : 'Shop "' + check.name + '" đã được tạo, chưa chuyển sang. Mở danh sách shop để chuyển.', switched ? 'success' : 'error');
+        } catch (err) {
+          status.textContent = SHOP_ERRORS[err.code] || err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      };
 
       // ==================== TUYẾN ĐỒ THEO SHOP ====================
       // Copy of supabase/functions/_shared/studio_lines.mjs (this page is one file, no module loader).
@@ -1700,7 +1998,10 @@ window.CODI_CLOUD = {
           error: 'bg-rose-600 text-white border-rose-500'
         };
         toast.className = `pointer-events-auto flex items-center gap-2 px-4 py-3 rounded-2xl text-xs font-bold shadow-lg border transition-all duration-300 translate-y-[-8px] opacity-0 ${colors[type] || colors.success}`;
-        toast.innerHTML = `<span class="flex-1">${escapeHtml(message)}</span>`;
+        const label = document.createElement('span');
+        label.className = 'flex-1';
+        label.textContent = String(message ?? '');
+        toast.appendChild(label);
         container.appendChild(toast);
 
         requestAnimationFrame(() => {
@@ -1736,6 +2037,7 @@ window.CODI_CLOUD = {
         const isLive = Boolean(state.settings.webhookUrl && state.settings.webhookUrl.trim());
         if (cloud) {
           txt.textContent = cloudRevision === null ? 'Đăng nhập Studio' : 'Studio đồng bộ';
+          pill.setAttribute('aria-label', txt.textContent + '. Mở Cài đặt');
           return;
         }
         if (isLive) {
@@ -1776,10 +2078,10 @@ window.CODI_CLOUD = {
         return m ? m[1] : '20:00';
       }
 
-      async function callN8nWebhook(payload) {
+      async function callN8nWebhook(payload, scope = null) {
         if (cloud) {
           const { action, ...fields } = payload;
-          return aiRequest(action, fields);
+          return aiRequest(action, fields, scope);
         }
         const url = (state.settings.webhookUrl || '').trim();
         if (!url) throw new Error('NO_WEBHOOK');
@@ -2097,6 +2399,8 @@ window.CODI_CLOUD = {
       // ==================== AI WEEKLY GENERATOR ====================
       // `options.productId` writes drafts for that one product ("Soạn bài từ món này").
       window.runAiWeeklyGenerator = async function (options) {
+        const scope = beginAction();
+        if (!scope) return;
         const only = options && typeof options.productId === 'string' ? options.productId : '';
         const pool = only ? state.products.filter((p) => p.id === only) : state.products;
         if (pool.length === 0) {
@@ -2138,7 +2442,13 @@ window.CODI_CLOUD = {
               ...(only ? { max_posts: 3 } : {})
             };
 
-            const data = await callN8nWebhook(payload);
+            const data = await callN8nWebhook(payload, scope);
+            if (cloud && scopeIsStale(scope)) {
+              // The plan was written for the shop the person left: do not add it to the shop that is open now.
+              modal.classList.add('hidden');
+              showToast('AI đã soạn xong bài cho shop trước nhưng chưa lưu vì bạn đã chuyển shop. Mở lại shop đó và bấm soạn lại.', 'error');
+              return;
+            }
             bar.style.width = '85%';
             stepTxt.textContent = cloud ? `Đang nhận kế hoạch bài viết từ ${aiLabel}...` : 'Đang nhận kế hoạch bài viết từ n8n AI...';
 
@@ -2182,6 +2492,7 @@ window.CODI_CLOUD = {
             return;
           } catch (err) {
             modal.classList.add('hidden');
+            if (cloud && scopeIsStale(scope)) { showToast('Chưa tạo được bài ở shop trước: ' + err.message, 'error'); return; }
             showToast(cloud ? `Chưa tạo được bài: ${err.message}` : `Lỗi gọi n8n (${err.message}). Kiểm tra workflow đã Publish & khoá Claude đã cấu hình chưa.`, 'error');
             return;
           }
@@ -2551,6 +2862,8 @@ window.CODI_CLOUD = {
       };
 
       window.approveDraft = async function (draftId) {
+        const scope = beginAction();
+        if (!scope) return;
         const idx = state.drafts.findIndex((x) => x.id === draftId);
         if (idx === -1) return;
         const d = state.drafts[idx];
@@ -2572,6 +2885,7 @@ window.CODI_CLOUD = {
         }
         const firstProd = state.products.find((x) => x.id === (d.productIds && d.productIds[0]));
         const hasWebhook = Boolean(cloud || state.settings.webhookUrl?.trim());
+        let result = null;
 
         if (hasWebhook) {
           const btn = document.getElementById('btn-approve-' + draftId);
@@ -2584,7 +2898,8 @@ window.CODI_CLOUD = {
 
           try {
             if (cloud) await flushCloud();
-            const result = await callN8nWebhook({
+            // Sent to the shop the draft belongs to, even if a switch resumed while the save above was running.
+            result = await callN8nWebhook({
               action: 'approve_post',
               post_id: d.id,
               tuyen_do: d.line,
@@ -2594,16 +2909,21 @@ window.CODI_CLOUD = {
               product_ids: d.productIds,
               channels,
               scheduled_time: scheduledTime
-            });
+            }, scope);
             if (result?.status !== 'ok' || !result.message) {
               throw new Error(cloud ? 'Máy chủ chưa xác nhận đã lưu lịch' : 'n8n chưa xác nhận đã lưu lịch');
             }
           } catch (err) {
+            if (cloud && scopeIsStale(scope)) { showToast('Chưa lưu được lịch ở shop trước: ' + err.message, 'error'); return; }
             renderDrafts();
             showToast(cloud ? `Chưa lưu được lịch: ${err.message}` : `Lỗi lưu lịch sang n8n (${err.message}).`, 'error');
             return;
           }
         }
+
+        // The server already saved the schedule in the shop the draft was in. If the person has moved to another shop,
+        // `state` is that other shop now: leave it alone (the old shop shows the post the next time it is opened).
+        if (cloud && scopeIsStale(scope)) { toastStale('Đã lưu lịch'); return; }
 
         const scheduledPost = {
           id: d.id,
@@ -2622,9 +2942,12 @@ window.CODI_CLOUD = {
         saveState();
         renderDrafts();
         if (cloud) {
-          try { await flushCloud(); await pullCloud(); }
+          try { await flushCloud(); if (!scopeIsStale(scope)) await pullCloud(); }
           catch (error) { syncStatus(error.message); }
-          showToast('Đã lưu lịch. Kiểm tra trạng thái đồng bộ trong Lịch đăng.');
+          // Shops that are not wired to Google Sheets / Telegram answer synced:false with the plain-words reason.
+          showToast(result && result.synced === false && typeof result.message === 'string' && result.message
+            ? result.message
+            : 'Đã lưu lịch. Kiểm tra trạng thái đồng bộ trong Lịch đăng.');
           return;
         }
         showToast(hasWebhook ? 'Đã lưu lịch vào Google Sheets qua n8n!' : `Đã duyệt lên lịch ${DAY_FULL[scheduledPost.dayIndex]} lúc ${scheduledPost.time}!`);
@@ -2759,6 +3082,8 @@ window.CODI_CLOUD = {
       };
 
       window.saveEditedPostTime = async function () {
+        const scope = beginAction();
+        if (!scope) return;
         const post = state.scheduled.find(item => item.id === editingSchedulePostId);
         const time = futureScheduleText(document.getElementById('edit-post-datetime').value);
         if (!post || !time) { showToast('Chọn ngày giờ tương lai theo giờ Việt Nam.', 'error'); return; }
@@ -2768,7 +3093,8 @@ window.CODI_CLOUD = {
         try {
           if (cloud) {
             await flushCloud();
-            await cloud.request('reschedule_post', { post_id: post.id, scheduled_time: time, revision: post.revision });
+            await cloud.request('reschedule_post', { post_id: post.id, scheduled_time: time, revision: post.revision }, scope.ws);
+            if (scopeIsStale(scope)) { closeModal('modal-edit-time'); toastStale('Đã đổi giờ'); return; }
             await pullCloud();
           } else {
             if (post.status !== 'Chờ đăng') throw new Error('Cần bật đồng bộ hoặc đổi giờ trong Sheets.');
@@ -2778,17 +3104,20 @@ window.CODI_CLOUD = {
           }
           closeModal('modal-edit-time');
           showToast(cloud ? 'Đã đổi giờ. Sheets sẽ đồng bộ.' : 'Đã đổi giờ trên thiết bị này.');
-        } catch (error) { showToast(error.message, 'error'); }
+        } catch (error) { showToast(cloud && scopeIsStale(scope) ? 'Chưa đổi được giờ ở shop trước: ' + error.message : error.message, 'error'); }
         finally { button.disabled = false; }
       };
 
       window.markPostPublished = async function (id) {
+        const scope = beginAction();
+        if (!scope) return;
         const post = state.scheduled.find(item => item.id === id);
         if (!post || post.status === 'Đã đăng' || !window.confirm('Xác nhận cậu đã đăng bài này trên các kênh đã chọn?')) return;
         try {
           if (cloud) {
             await flushCloud();
-            await cloud.request('mark_published', { post_id: id, revision: post.revision });
+            await cloud.request('mark_published', { post_id: id, revision: post.revision }, scope.ws);
+            if (scopeIsStale(scope)) { toastStale('Đã xác nhận đăng bài'); return; }
             await pullCloud();
           } else {
             post.status = 'Đã đăng';
@@ -2796,7 +3125,7 @@ window.CODI_CLOUD = {
             renderSchedule();
           }
           showToast(cloud ? 'Đã xác nhận đăng bài.' : 'Đã ghi nhận trên thiết bị này.');
-        } catch (error) { showToast(error.message, 'error'); }
+        } catch (error) { showToast(cloud && scopeIsStale(scope) ? 'Chưa xác nhận được ở shop trước: ' + error.message : error.message, 'error'); }
       };
 
       window.copyScheduledCaption = async function (id) {
@@ -2932,6 +3261,12 @@ window.CODI_CLOUD = {
 
         saveState();
         document.getElementById('header-shop-subtitle').textContent = state.settings.shopName;
+        // The shop list holds the name read when the page opened: let the button and the picker show the new one too.
+        // Memory only. my_studio_workspaces() prefers shop_settings.shop_name, so after a reload it may show the old name.
+        if (cloud) {
+          const open = shopList.find((shop) => shop.workspace_id === cloud.activeWorkspace());
+          if (open) { open.shop_name = state.settings.shopName; renderShopSwitcher(); }
+        }
         updateN8nStatusPill();
         showToast('Đã lưu cài đặt DNA Shop!');
       };

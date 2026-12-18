@@ -76,4 +76,44 @@ if [ "$PCT" != "50" ]; then echo "FAIL race2: deposit_pct changed to $PCT after 
 if ! grep -q DEPOSIT_EXISTS "$OUT4"; then echo "FAIL race2: customer choose not rejected"; rc=1; fi
 rm -f "$OUT3" "$OUT4"
 [ $rc -eq 0 ] && echo "race2 OK: customer choose rejected after deposit, pct=$PCT"
+
+# ---- race 3: create_my_shop called twice at once by an owner of 9 shops (limit 10): exactly one may succeed
+U3=99999999-0000-0000-0000-0000000000e5
+$P -v ON_ERROR_STOP=1 >/dev/null <<SQL
+insert into auth.users(id,email) values ('$U3','race-e@t.test');
+insert into public.studio_workspaces(id,name)
+  select ('99999999-0000-0000-0000-0000000001' || lpad(g::text, 2, '0'))::uuid, 'race3-' || g from generate_series(1, 9) g;
+insert into public.studio_members(workspace_id,user_id,role)
+  select ('99999999-0000-0000-0000-0000000001' || lpad(g::text, 2, '0'))::uuid, '$U3', 'owner' from generate_series(1, 9) g;
+SQL
+OUT5=$(mktemp); OUT6=$(mktemp)
+# session 1: create a shop, then hold the transaction open
+$P >"$OUT5" 2>&1 <<SQL &
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '$U3';
+select public.create_my_shop('race-one');
+select pg_sleep(2);
+commit;
+SQL
+PID5=$!
+sleep 0.7
+# session 2: the same owner asks again while session 1 is still open (it waits on the advisory lock, then sees 10)
+$P >"$OUT6" 2>&1 <<SQL
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '$U3';
+select public.create_my_shop('race-two');
+commit;
+SQL
+wait $PID5
+OWNED=$($P -At -c "select count(*) from public.studio_members where user_id='$U3' and role='owner'")
+$P -v ON_ERROR_STOP=1 >/dev/null -c "delete from public.studio_workspaces where id in (select workspace_id from public.studio_members where user_id='$U3'); delete from auth.users where id='$U3';"
+CREATED=$(cat "$OUT5" "$OUT6" | grep -c '"workspace_id"')
+REFUSED=$(cat "$OUT5" "$OUT6" | grep -c 'SHOP_LIMIT')
+if [ "$OWNED" != "10" ]; then echo "FAIL race3: owner has $OWNED shops, expected exactly 10"; rc=1; fi
+if [ "$CREATED" != "1" ]; then echo "FAIL race3: $CREATED sessions created a shop, expected exactly 1"; rc=1; fi
+if [ "$REFUSED" -lt 1 ]; then echo "FAIL race3: no session got SHOP_LIMIT"; rc=1; fi
+rm -f "$OUT5" "$OUT6"
+[ $rc -eq 0 ] && echo "race3 OK: one create_my_shop won, the other got SHOP_LIMIT, owned = $OWNED"
 exit $rc

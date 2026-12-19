@@ -129,6 +129,7 @@
   </style>
   <link rel="stylesheet" href="./social.css">
   <script type="module" src="./social-ui.mjs"></script>
+  <script type="module" src="./connect-ui.mjs"></script>
 </head>
 <body>
 
@@ -324,8 +325,31 @@
       <section id="social-panel" hidden>
         <article>
           <div id="social-shop"></div>
+          <h3>Kết nối tài khoản Meta</h3>
+          <p>Xác thực từng tài khoản với Meta. Phiên thử tối đa 1 giờ. CODI chưa tự đăng bài.</p>
+          <form id="connect-form">
+            <fieldset id="connect-fields" disabled>
+              <label>Kênh cần kết nối
+                <select id="connect-channel">
+                  <option value="FB">Facebook Page</option>
+                  <option value="IG">Instagram</option>
+                  <option value="Threads">Threads</option>
+                </select>
+              </label>
+              <label><span id="connect-label">Mã số Fanpage</span>
+                <input id="connect-target" required maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false">
+              </label>
+              <p id="connect-setup"></p>
+              <button type="submit" id="connect-submit" disabled>Tiếp tục với Meta</button>
+            </fieldset>
+          </form>
+          <p role="status" id="connect-message"></p>
+          <div id="connect-list"></div>
+          <button id="connect-reload" type="button">Tải lại kết nối</button>
+        </article>
+        <article>
           <h3>Thêm trang hoặc tài khoản</h3>
-          <p>Lưu nhiều liên kết để chọn khi duyệt bài. Bạn tự đăng trên từng trang. CODI chưa được cấp quyền đăng.</p>
+          <p>Lưu nhiều liên kết để chọn khi duyệt bài. Bạn tự đăng trên từng trang. Link thủ công chỉ dùng để mở trang.</p>
           <p id="social-unavailable" hidden>Máy chủ chưa hỗ trợ lưu liên kết. Hãy cập nhật Studio rồi tải lại.</p>
           <form id="social-form">
             <fieldset id="social-fields">
@@ -772,7 +796,7 @@ window.CODI_CLOUD = {
     if (!login) throw new Error("Cần đăng nhập Codi Studio.");
     let response;
     try {
-      response = await fetch(new URL("/functions/v1/studio-api", config.url), {
+      response = await fetch(new URL(action.startsWith("connect:") ? "/functions/v1/studio-connect" : "/functions/v1/studio-api", config.url), {
         method: "POST",
         headers: {
           authorization: "Bearer " + login.access_token,
@@ -2246,6 +2270,7 @@ window.CODI_CLOUD = {
           if (panel && panel[0] !== id) el.setAttribute('data-skip','');
           else el.removeAttribute('data-skip');
         }
+        renderConnections?.(panel?.[0] === 'social-panel' && tab === 'settings' ? cloud?.activeWorkspace() : null);
         activeTab = tab;
         document.querySelectorAll('.tab-screen').forEach((el) => el.classList.add('hidden'));
         document.getElementById('tab-' + tab).classList.remove('hidden');
@@ -3336,7 +3361,7 @@ window.CODI_CLOUD = {
       ];
 
       let socialReady = false;
-      let renderSocial;
+      let renderSocial, renderConnections;
       async function persistSocial(items) {
         const scope = beginAction();
         if (!scope || cloudRole !== 'owner' || !socialReady || cloudLoading)
@@ -3532,6 +3557,11 @@ window.CODI_CLOUD = {
           return;
         }
         renderSocial = window.social.manager(document, persistSocial);
+        renderConnections = window.codiConnections?.(document, (action, fields, ws) => {
+          if (switching || cloudRole !== 'owner' || cloud?.activeWorkspace() !== ws)
+            throw Error('Shop đã thay đổi. Mở lại phần kết nối.');
+          return cloud.request('connect:' + action, fields, ws);
+        }, () => !switching && !unsaved && !cloudLoading && document.getElementById('social-form').dataset.dirty !== 'true');
         document.getElementById('drafts-list').addEventListener('click', event => {
           const id = event.target.dataset.resetTargets;
           if (id) { window.selectDestination(id, '', false); renderDrafts(); }

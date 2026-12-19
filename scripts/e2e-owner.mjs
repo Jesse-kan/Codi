@@ -634,6 +634,20 @@ try {
           };
         }` }));
     let studioState = null, approved = null;
+    let connected=false;
+    await page.route('**/functions/v1/studio-connect',r=>{
+      const input=r.request().postDataJSON();
+      const item={channel:'FB',account_id:'12345',name:'Shop Demo',verified_at:new Date().toISOString(),expires_at:new Date(Date.now()+30000).toISOString()};
+      const state='stub-state';
+      if(input.workspace_id!=='w1')return r.abort();
+      if(input.action==='connect:finish' && input.state===state && input.code==='stub-code')connected=true;
+      if(input.action==='connect:disconnect')connected=false;
+      return r.fulfill({headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},
+        json:input.action==='connect:start'?{state,url:'https://www.facebook.com/v27.0/dialog/oauth?state='+state}:
+          {name:item.name,items:connected?[item]:[],enabled:['FB','IG']}});
+    });
+    await page.route('https://www.facebook.com/v27.0/dialog/oauth*',r=>r.fulfill({
+      status:302,headers:{Location:base+'/studio-staging/connect.html?code=stub-code&state=stub-state'}}));
     await page.route('**/functions/v1/studio-api',r=>{
       const body = r.request().postDataJSON();
       if (body?.action === 'save') studioState = body.state;
@@ -658,6 +672,19 @@ try {
     await page.click('#settings-back');
     await page.click('[href="../studio-staging/#/social"]');
     await page.waitForSelector('#social-panel:not([hidden])');
+    await page.waitForSelector('#connect-fields:not(:disabled)');
+    await page.selectOption('#connect-channel','Threads');
+    check('unconfigured channel disabled',await page.isDisabled('#connect-submit'));
+    await page.selectOption('#connect-channel','FB');
+    await page.fill('#connect-target','12345');
+    await page.click('#connect-submit');
+    await page.waitForSelector('#connect-list strong',{timeout:6000});
+    check('verified account shown, code removed', connected && page.url().endsWith('/#/social') &&
+      await page.evaluate(()=>!sessionStorage.getItem('codi.connect.return')&&!sessionStorage.getItem('codi.connect.pending')));
+    page.once('dialog',d=>d.accept());
+    await page.click('#connect-list button:last-child');
+    await page.waitForSelector('#connect-list strong',{state:'detached'});
+    check('disconnected only from this workspace',!connected);
     const addLink = async (channel, name, url) => {
       await page.selectOption('#social-channel',channel);
       await page.fill('#social-name', name);

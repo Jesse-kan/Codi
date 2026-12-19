@@ -1,4 +1,4 @@
-import { saveLinks, targets } from "../_shared/studio_social.mjs";
+import { draftUrls, saveLinks, targets } from "../_shared/studio_social.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { writeRefusal } from "../_shared/studio_roles.mjs";
 import {
@@ -373,6 +373,7 @@ Deno.serve(async (req) => {
         snapshot.settings.lines = checked.lines;
       }
       for (const draft of snapshot.drafts) {
+        socialInput(() => draftUrls(draft.targetUrls));
         need(typeof draft.caption === "string" && Array.isArray(draft.channels) &&
           draft.channels.every((channel: string) => channels.includes(channel)) &&
           Array.isArray(draft.productIds), "Bản nháp không đúng cấu trúc.");

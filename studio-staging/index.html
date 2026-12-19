@@ -432,7 +432,7 @@
           </div>
 
           <p class="text-xs text-slate-500">Bật để AI gợi ý kênh cho nháp mới. Chọn trang cụ thể khi duyệt bài.</p>
-          <a href="#/social" data-owner-only class="text-xs font-semibold text-indigo-700">Quản lý liên kết mạng xã hội ›</a>
+          <a href="#/social" data-owner-only onclick="return confirmSettingsNavigation()" class="text-xs font-semibold text-indigo-700">Quản lý liên kết mạng xã hội ›</a>
           <div class="space-y-2.5 pt-1">
             <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
               <div class="flex items-center gap-2.5">
@@ -1145,11 +1145,13 @@ window.CODI_CLOUD = {
         writeQueue = writeQueue.catch(() => {}).then(async () => {
           if (!unsaved) return;
           const snapshot = cloudSnapshot();
+          // Keep a detached copy so a second checkbox edit during the request stays dirty.
+          const sent = JSON.stringify(snapshot);
           const version = cloudRevision;
           const result = await cloud.request('save', { state: snapshot, revision: version });
           cloudRevision = result.revision;
           cloudHasData = true;
-          unsaved = JSON.stringify(snapshot) !== JSON.stringify(cloudSnapshot());
+          unsaved = sent !== JSON.stringify(cloudSnapshot());
           document.getElementById('studio-migrate').classList.add('hidden');
           syncStatus(unsaved ? 'Có chỉnh sửa mới đang chờ đồng bộ' : 'Đã đồng bộ dữ liệu chung');
         });
@@ -1608,13 +1610,16 @@ window.CODI_CLOUD = {
       let activeTab = initialTab();
       const contentForm = document.getElementById('settings-form');
       contentForm.addEventListener('input', () => { contentForm.dataset.dirty = 'true'; });
-      const hasContentDraft = () => contentForm.dataset.dirty === 'true';
+      const socialForm = document.getElementById('social-form');
+      const hasContentDraft = () => contentForm.dataset.dirty === 'true' || socialForm.dataset.dirty === 'true';
       function discardContentDraft() {
         if (!hasContentDraft()) return true;
         if (!window.confirm('Bỏ thay đổi cài đặt chưa lưu?')) return false;
         contentForm.dataset.dirty = 'false';
+        if (socialForm.dataset.dirty === 'true') document.getElementById('social-cancel').click();
         return true;
       }
+      window.confirmSettingsNavigation = discardContentDraft;
       window.openPreferences = function () {
         if (cloud && cloudRole === 'owner') location.href = '../don-hang-staging/#/cai-dat';
         else switchTab('settings');
@@ -1803,6 +1808,10 @@ window.CODI_CLOUD = {
         if (!cloud || !shop || wsId === cloud.activeWorkspace()) return false;
         if (migrating || switching || cloudLoading) {
           showToast('Đang tải dữ liệu, thử lại sau giây lát.', 'error');
+          return false;
+        }
+        if (document.getElementById('social-fields').disabled) {
+          showToast('Đang lưu liên kết. Hãy chờ lưu xong rồi đổi shop.', 'error');
           return false;
         }
         if (!discardContentDraft()) return false;
@@ -2219,7 +2228,7 @@ window.CODI_CLOUD = {
       // ==================== NAVIGATION ====================
       function switchTab(tab, updateUrl = true) {
         if (tab !== activeTab && activeTab === 'settings' && !discardContentDraft()) {
-          window.history?.replaceState(null, '', '#/content');
+          window.history?.replaceState(null, '', socialForm.dataset.dirty === 'true' ? '#/social' : '#/content');
           return;
         }
         if (tab !== activeTab && tab !== 'settings' && updateUrl) {
@@ -2670,8 +2679,7 @@ window.CODI_CLOUD = {
           const pA = state.products[0];
           const pB = state.products[Math.min(1, state.products.length - 1)];
           const cta = state.settings.cta || 'Inbox shop để tư vấn size nhé!';
-          const activeChannels = Object.keys(state.settings.channels).filter((k) => state.settings.channels[k]);
-          const defaultCh = activeChannels;
+          const defaultCh = window.social.suggest(state.settings.channels, []);
 
           const draft1 = {
             id: 'd_' + Date.now() + '_1',
@@ -2697,7 +2705,7 @@ window.CODI_CLOUD = {
             dayIndex: 6,
             time: '19:00',
             scheduledTime: formatDefaultScheduledTime(6, '19:00'),
-            channels: ['IG', 'Threads'],
+            channels: defaultCh.slice(),
             productIds: [pB.id],
             toneIndex: 2,
             tones: [
@@ -2918,7 +2926,7 @@ window.CODI_CLOUD = {
             return;
           }
           d.channels = d.channels.filter((c) => c !== ch);
-          d.targetUrls = (d.targetUrls || []).filter(url =>
+          d.targetUrls = (Array.isArray(d.targetUrls) ? d.targetUrls : []).filter(url =>
             state.settings.socialLinks?.some(x => x.url === url && d.channels.includes(x.channel)));
         } else {
           d.channels.push(ch);
@@ -3355,7 +3363,7 @@ window.CODI_CLOUD = {
         if (cloudRole === 'viewer' || switching) return;
         const draft = state.drafts.find(x => x.id === id);
         if (!draft) return;
-        const selectedUrls = new Set(draft.targetUrls || []);
+        const selectedUrls = new Set(Array.isArray(draft.targetUrls) ? draft.targetUrls : []);
         if (selected) selectedUrls.add(url);
         else selectedUrls.delete(url);
         draft.targetUrls = (state.settings.socialLinks || [])
@@ -3367,7 +3375,7 @@ window.CODI_CLOUD = {
         renderSocial?.(cloud?.activeWorkspace(), cloudRole === 'owner', socialReady,
           state.settings.shopName, state.settings.socialLinks);
         const s = state.settings;
-        if (!hasContentDraft()) {
+        if (contentForm.dataset.dirty !== 'true') {
         document.getElementById('set-shop-name').value = s.shopName || '';
         document.getElementById('set-industry').value = s.industry || 'Thời trang Nam / Unisex';
         document.getElementById('set-cta').value = s.cta || '';

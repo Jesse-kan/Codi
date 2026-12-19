@@ -22,3 +22,9 @@
 .social-text{display:block;min-width:0;overflow-wrap:anywhere}
 .social-text b{display:block;color:#1e293b}
 .social-list small,.social-text small{display:block;color:#52637d;font-size:12px}
+.social-row button{background:transparent;border:0;cursor:pointer}
+.social-row [data-remove]:hover{background:#fff1f2}
+.social-link{text-decoration:none}
+.social-link:hover b{text-decoration:underline}
+#social-fields button{border:0;cursor:pointer}
+#social-cancel{background:transparent}

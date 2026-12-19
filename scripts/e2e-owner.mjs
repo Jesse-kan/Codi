@@ -633,13 +633,15 @@ try {
             })[name]||[]})
           };
         }` }));
-    let studioState = null;
+    let studioState = null, approved = null;
     await page.route('**/functions/v1/studio-api',r=>{
       const body = r.request().postDataJSON();
       if (body?.action === 'save') studioState = body.state;
+      if (body?.action === 'approve_post') approved = body;
       return r.fulfill({
       headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},
-      json:{state:studioState,posts:[],inbox:[],role:'owner',revision:1,social_ready:true}
+      json:body?.action === 'approve_post' ? {status:'ok',message:'Đã lưu lịch'} :
+        {state:studioState,posts:[],inbox:[],role:'owner',revision:1,social_ready:true}
       });
     });
     await page.click('.tab[data-tab="bai-dang"]');
@@ -672,6 +674,7 @@ try {
     check('duplicate refused', (await page.textContent('#social-feedback')).includes('trùng'));
     await addLink('FB','Nhầm trang','instagram.com/shop');
     check('wrong platform refused', (await page.textContent('#social-feedback')).includes('nền tảng'));
+    await page.click("#social-cancel");
     await page.reload();
     await page.waitForSelector('#social-list a');
     check('manual links survive reload without tracking', await page.locator('#social-list a').count()===4 &&
@@ -684,6 +687,20 @@ try {
     const bounds=await page.locator('#social-panel').boundingBox();
     check('social manager fits phone width', bounds.x+ bounds.width<=390 && bounds.x>=0);
     await page.locator('#social-panel').screenshot({path:path.join(SHOTS,'social.png')});
+    studioState.drafts=[{id:'multi',channels:['FB','IG'],caption:'Áo sơ mi',line:'Áo',
+      scheduledTime:'2099-01-01 20:00',productIds:[],toneIndex:0}];
+    await page.reload();
+    await page.waitForSelector('#social-list a');
+    await page.evaluate(()=>window.switchTab('drafts'));
+    await page.waitForSelector('[data-target-url]');
+    check('no implicit account selection', await page.locator('[data-target-url]:checked').count()===0);
+    for(const input of await page.locator('[data-target-url]').all()) await input.check();
+    await page.locator('#drafts-list .social-list').screenshot({path:path.join(SHOTS,'destinations.png')});
+    await page.click('#btn-approve-multi');
+    await page.waitForSelector('#btn-approve-multi',{state:'detached',timeout:5000});
+    check('review sends two pages and one Instagram profile', approved?.target_urls.join('|')===
+      'https://www.facebook.com/codi.men|https://www.facebook.com/codi.charm|https://www.instagram.com/codi.men');
+    await page.evaluate(()=>window.switchTab('settings'));
     page.removeAllListeners('dialog');
     page.once('dialog', d=>d.accept());
     await page.locator('[data-remove="0"]').click();

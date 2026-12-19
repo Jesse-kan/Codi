@@ -44,3 +44,11 @@ test('plan respects enabled suggestions even when AI suggests a disabled channel
   assert.deepEqual(social.suggest({FB:true,IG:true},['IG','Threads']),['IG']);
   assert.deepEqual(social.suggest({},['Threads']),[]);
 });
+
+test('invalid stored target selection can be reset instead of breaking the list',async()=>{
+  const {picker} = await import('../studio-staging/social-ui.mjs');
+  assert.match(picker({id:'x',channels:['FB'],targetUrls:{}},[fb],false),/data-reset-targets/);
+  assert.throws(()=>social.draftUrls({}),/không hợp lệ/);
+  assert.throws(()=>social.draftUrls([null]),/không hợp lệ/);
+  assert.deepEqual(social.draftUrls([fb.url]),[fb.url]);
+});

@@ -19,7 +19,8 @@ export function scheduleLinks(items) {
 
 export function picker(draft, directory, readonly) {
   const available = links(directory).filter(x => draft.channels.includes(x.channel));
-  if (draft.targetUrls?.some(url => !available.some(x => x.url === url))) {
+  if (draft.targetUrls !== undefined && (!Array.isArray(draft.targetUrls) ||
+      draft.targetUrls.some(url => !available.some(x => x.url === url)))) {
     return `<div class="social-list">Liên kết đã thay đổi. Kiểm tra lại nơi đăng.
       <button type="button" data-write data-reset-targets="${escape(draft.id)}" class="font-bold text-indigo-700">Bỏ liên kết cũ</button></div>`;
   }
@@ -37,7 +38,9 @@ export function manager(doc, persist) {
   const platform = el('social-channel'), feedback = el('social-feedback');
   const list = el('social-list'), submit = el('social-submit'), cancel = el('social-cancel');
   let editing = null, saved = [], workspace = null, busy = false;
+  form.addEventListener('input', () => { form.dataset.dirty = 'true'; cancel.hidden = false; });
   function reset() {
+    form.dataset.dirty = 'false';
     editing = null;
     name.value = url.value = feedback.textContent = '';
     cancel.hidden = true;
@@ -53,6 +56,8 @@ export function manager(doc, persist) {
       <button type="button" data-remove="${i}">Gỡ</button></div>`).join('');
     for (const btn of list.querySelectorAll('[data-edit]')) btn.onclick = () => {
       if (busy) return;
+      if (form.dataset.dirty === 'true' && !window.confirm('Bỏ liên kết đang nhập để sửa liên kết khác?')) return;
+      form.dataset.dirty = 'false';
       const x = saved[Number(btn.dataset.edit)];
       editing = x.url;
       platform.value = x.channel;
@@ -74,6 +79,7 @@ export function manager(doc, persist) {
     if (busy) return;
     busy = true;
     const ws = workspace;
+    const previousLength = saved.length;
     el('social-fields').disabled = true;
     feedback.textContent = 'Đang lưu…';
     try {
@@ -81,7 +87,7 @@ export function manager(doc, persist) {
       if (!await persist(next) || ws !== workspace) return;
       saved = next;
       draw();
-      reset();
+      if (items.length >= previousLength || (editing && !next.some(x => x.url === editing))) reset();
       feedback.textContent = message;
     } catch (e) {
       if (ws === workspace) feedback.textContent = e.message;

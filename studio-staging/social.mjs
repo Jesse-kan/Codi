@@ -50,6 +50,12 @@ export function saveLinks(role, previous, proposed) {
   return next;
 }
 
+export function draftUrls(urls = []) {
+  if (!Array.isArray(urls) || urls.some(url => typeof url !== 'string'))
+    throw Error('Danh sách liên kết không hợp lệ.');
+  return urls;
+}
+
 export function targets(directory, channels, urls = []) {
   const saved = links(directory);
   if (!Array.isArray(urls)) throw Error(invalid);

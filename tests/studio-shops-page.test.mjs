@@ -772,3 +772,44 @@ test('select two accounts explicitly, keep both on approval and clear the list w
   await p.ctx.switchToShop(B);
   assert.equal(p.document.querySelectorAll('[data-target-url]').length,0);
 });
+
+test('switching shops asks before dropping a half-entered profile and never carries it over', async () => {
+  let allow = false;
+  const p = await boot({shops:ownerEditor,hash:'#/social',confirmAnswer:()=>allow});
+  const url=p.document.getElementById('social-url');
+  url.value='facebook.com/test';
+  url.dispatchEvent(new p.document.defaultView.Event('input',{bubbles:true}));
+  assert.equal(await p.ctx.switchToShop(B),false);
+  assert.equal(url.value,'facebook.com/test');
+  allow=true;
+  assert.equal(await p.ctx.switchToShop(B),true);
+  assert.equal(url.value,'');
+  assert.equal(p.document.getElementById('social-panel').hidden,true);
+});
+
+test('stale profile links must be explicitly cleared before scheduling',async()=>{
+  const p=await boot({shops:ownerEditor,hash:'#/bai-viet',readExtra:{[A]:{state:{
+    drafts:[{...draftA,targetUrls:['https://www.instagram.com/oldshop']}]
+  }}},apiReply:{approve_post:OK_APPROVE}});
+  await p.ctx.approveDraft('d_1');
+  assert.equal(p.apiOf('approve_post').length,0);
+  p.document.querySelector('[data-reset-targets]').click();
+  await p.ctx.approveDraft('d_1');
+  assert.deepEqual(p.apiOf('approve_post')[0].target_urls,[]);
+});
+
+test('a second destination selected while saving is sent on the next save',async()=>{
+  const saveGate=gate();
+  const socialLinks=['mai','hoa'].map(name=>({name,channel:'IG',url:'https://www.instagram.com/'+name}));
+  const p=await boot({shops:ownerEditor,hash:'#/bai-viet',saveGate,readExtra:{[A]:{state:{
+    settings:{socialLinks},drafts:[structuredClone(draftA)]
+  }}}});
+  p.ctx.selectDestination('d_1',socialLinks[0].url,true);
+  await p.advance(450);
+  p.ctx.selectDestination('d_1',socialLinks[1].url,true);
+  saveGate.open();
+  await settle();
+  await p.advance(500);
+  assert.deepEqual(p.saves().map(call=>call.state.drafts[0].targetUrls),
+    [[socialLinks[0].url],socialLinks.map(x=>x.url)]);
+});

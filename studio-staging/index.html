@@ -3558,7 +3558,7 @@ window.CODI_CLOUD = {
         }
         renderSocial = window.social.manager(document, persistSocial);
         renderConnections = window.codiConnections?.(document, (action, fields, ws) => {
-          if (switching || cloudRole !== 'owner' || cloud?.activeWorkspace() !== ws)
+          if ((switching && action !== 'list') || cloudRole !== 'owner' || cloud?.activeWorkspace() !== ws)
             throw Error('Shop đã thay đổi. Mở lại phần kết nối.');
           return cloud.request('connect:' + action, fields, ws);
         }, () => !switching && !unsaved && !cloudLoading && document.getElementById('social-form').dataset.dirty !== 'true');

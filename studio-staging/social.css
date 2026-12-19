@@ -9,7 +9,7 @@
 :is(#social-fields,#connect-fields) label{display:block;font-size:13px;font-weight:600;margin-top:12px}
 :is(#social-fields,#connect-fields) select,:is(#social-fields,#connect-fields) input{display:block;width:100%;min-height:46px;font-size:16px;font-weight:400;color:#17233c;background:white;border:1px solid #cbd5e1;padding:10px;border-radius:12px;margin-top:5px}
 :is(#social-fields,#connect-fields) button,.social-row button{min-height:44px;padding:0 10px;font-weight:600;color:#4338ca;font-size:13px}
-#social-fields #social-submit,#connect-submit{background:#4338ca;color:white;border-radius:12px;padding:0 20px;margin-top:14px}
+#social-fields #social-submit,#connect-fields #connect-submit{background:#4338ca;color:white;border-radius:12px;padding:0 20px;margin-top:14px}
 #social-feedback{color:#4338ca;overflow-wrap:anywhere}
 #social-feedback:not(:empty){margin-top:12px}
 .social-row,.social-link{display:flex;align-items:center;gap:8px;min-width:0}

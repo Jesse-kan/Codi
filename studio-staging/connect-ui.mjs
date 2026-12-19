@@ -126,6 +126,7 @@ export function connections(doc, call, canLeave) {
       message.textContent = note;
     } catch (e) {
       if (tag !== version) return;
+      if (action === "finish") return run("list", {}, e.message);
       message.textContent = e.status === 404
         ? "Máy chủ chưa có phần kết nối Meta."
         : e.message;

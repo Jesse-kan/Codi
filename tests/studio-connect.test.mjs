@@ -118,3 +118,60 @@ test("stored token cannot be moved between accounts, shops or channels", async (
     await assert.rejects(open(key, target, box));
   }
 });
+
+test("failed login preserves verified accounts and retry controls", async () => {
+  const els = {};
+  const element = () => ({
+    children: [],
+    append(...nodes) {
+      this.children.push(...nodes);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+  });
+  const doc = {
+    getElementById(id) {
+      return els[id] ??= element();
+    },
+    createElement: element,
+  };
+  doc.getElementById("connect-channel").value = "FB";
+  const storage = globalThis.sessionStorage;
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: () =>
+        JSON.stringify({
+          ws: "w",
+          until: Date.now() + 10000,
+          state: "mock",
+          code: "example",
+        }),
+      removeItem() {},
+    },
+  });
+  try {
+    const { connections } = await import(
+      "../studio-staging/connect-ui.mjs?retry"
+    );
+    const calls = [];
+    await connections(doc, async (action, _, ws) => {
+      calls.push([action, ws]);
+      if (action === "finish") throw Error("Sai tài khoản");
+      return {
+        items: [{ channel: "FB", account_id: "1111", name: "Other" }],
+        enabled: ["FB"],
+      };
+    }, () => true)("w");
+    assert.deepEqual(calls, [["finish", "w"], ["list", "w"]]);
+    assert.equal(els["connect-message"].textContent, "Sai tài khoản");
+    assert.equal(els["connect-submit"].disabled, false);
+    assert.equal(els["connect-list"].children.length, 1);
+  } finally {
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      value: storage,
+    });
+  }
+});

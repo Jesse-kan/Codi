@@ -627,7 +627,7 @@ try {
           return {
             auth: {getSession: async()=>({data:{session:{user:{email:'owner@example.test'},access_token:'mock'}}})},
             rpc: async name=>({data: ({
-              my_studio_workspaces:[{workspace_id:'w1',shop_name:'Shop Mai',role:'owner'}],
+              my_studio_workspaces:[{workspace_id:'w1',shop_name:'Shop Mai',role:'owner'},{workspace_id:'w2',shop_name:'Shop Hai',role:'owner'}],
               studio_pricing:{name:'Shop Mai',rate:3950},
               request_studio_access:{status:'member',role:'owner'}
             })[name]||[]})
@@ -639,6 +639,8 @@ try {
       const input=r.request().postDataJSON();
       const item={channel:'FB',account_id:'12345',name:'Shop Demo',verified_at:new Date().toISOString(),expires_at:new Date(Date.now()+30000).toISOString()};
       const state='stub-state';
+      if(input.workspace_id==='w2' && input.action==='connect:list')
+        return r.fulfill({headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},json:{items:[],enabled:['IG']}});
       if(input.workspace_id!=='w1')return r.abort();
       if(input.action==='connect:finish' && input.state===state && input.code==='stub-code')connected=true;
       if(input.action==='connect:disconnect')connected=false;
@@ -681,9 +683,18 @@ try {
     await page.waitForSelector('#connect-list strong',{timeout:6000});
     check('verified account shown, code removed', connected && page.url().endsWith('/#/social') &&
       await page.evaluate(()=>!sessionStorage.getItem('codi.connect.return')&&!sessionStorage.getItem('codi.connect.pending')));
+    await page.evaluate(()=>window.switchToShop('w2'));
+    await page.waitForFunction(()=>!document.getElementById('connect-fields').disabled &&
+      document.getElementById('connect-list').textContent.includes('chưa có'),null,{timeout:5000});
+    check('empty second shop loads its own connections',await page.isDisabled('#connect-submit'));
+    await page.evaluate(()=>window.switchToShop('w1'));
+    await page.waitForSelector('#connect-list strong',{timeout:5000});
+    const beforeDialog=page.listeners('dialog');
+    page.removeAllListeners('dialog');
     page.once('dialog',d=>d.accept());
     await page.click('#connect-list button:last-child');
     await page.waitForSelector('#connect-list strong',{state:'detached'});
+    beforeDialog.forEach(handler=>page.on('dialog',handler));
     check('disconnected only from this workspace',!connected);
     const addLink = async (channel, name, url) => {
       await page.selectOption('#social-channel',channel);

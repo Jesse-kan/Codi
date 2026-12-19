@@ -29,7 +29,7 @@ test("exact target is mandatory", () => {
 for (
   const [channel, host] of [["FB", "www.facebook.com"], [
     "IG",
-    "www.instagram.com",
+    "www.facebook.com",
   ], ["Threads", "www.threads.com"]]
 ) {
   test(
@@ -40,7 +40,7 @@ for (
       assert.equal(u.searchParams.get("state"), "example");
       assert.equal(u.searchParams.get("response_type"), "code");
       assert.ok(!u.href.includes(settings.secret));
-      if (channel === "FB") {
+      if (channel !== "Threads") {
         assert.equal(u.searchParams.get("config_id"), settings.config);
       }
       const mock = async (url, options) => {
@@ -96,7 +96,10 @@ test("FB resolves by Page ID without listing other Pages and checks Page token i
 });
 for (const p of ["IG", "Threads"]) {
   test(p + " rejects account mixups", async () => {
-    const response = { id: "12345", username: "Shop" };
+    const shop = { id: "12345", username: "Shop" };
+    const response = p === "IG"
+      ? { data: [{ id: "11222", username: "Another" }, shop] }
+      : shop;
     assert.equal(
       (await identify(p, "shop", "private-key", api(response))).name,
       "@Shop",
@@ -174,4 +177,29 @@ test("failed login preserves verified accounts and retry controls", async () => 
       value: storage,
     });
   }
+});
+
+test("Unified Login follows cursors only on Graph and ignores paging URLs", async () => {
+  let count = 0;
+  const profile = await identify(
+    "IG",
+    "target",
+    "private-key",
+    async (url, options) => {
+      assert.equal(new URL(url).hostname, "graph.facebook.com");
+      assert.match(url, /assigned_instagram_accounts/);
+      if (!count++) {
+        return api({
+          data: [],
+          paging: {
+            next: "https://invalid.example",
+            cursors: { after: "cursor" },
+          },
+        })(url, options);
+      }
+      assert.equal(new URL(url).searchParams.get("after"), "cursor");
+      return api({ data: [{ id: "12345", username: "Target" }] })(url, options);
+    },
+  );
+  assert.equal(profile.id, "12345");
 });

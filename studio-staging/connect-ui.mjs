@@ -92,7 +92,7 @@ export function connections(doc, call, canLeave) {
           const url = new URL(response.url);
           const host = {
             FB: "www.facebook.com",
-            IG: "www.instagram.com",
+            IG: "www.facebook.com",
             Threads: "www.threads.com",
           }[fields.channel];
           if (

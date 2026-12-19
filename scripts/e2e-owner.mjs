@@ -634,10 +634,11 @@ try {
           };
         }` }));
     let studioState = null, approved = null;
-    let connected=false;
+    let connected=false, loginChannel='FB';
     await page.route('**/functions/v1/studio-connect',r=>{
       const input=r.request().postDataJSON();
-      const item={channel:'FB',account_id:'12345',name:'Shop Demo',verified_at:new Date().toISOString(),expires_at:new Date(Date.now()+30000).toISOString()};
+      if(input.action==='connect:start')loginChannel=input.channel;
+      const item={channel:loginChannel,account_id:'12345',name:loginChannel==='IG'?'@test.shop':'Shop Demo',verified_at:new Date().toISOString(),expires_at:new Date(Date.now()+30000).toISOString()};
       const state='stub-state';
       if(input.workspace_id==='w2' && input.action==='connect:list')
         return r.fulfill({headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},json:{items:[],enabled:['IG']}});
@@ -696,6 +697,12 @@ try {
     await page.waitForSelector('#connect-list strong',{state:'detached'});
     beforeDialog.forEach(handler=>page.on('dialog',handler));
     check('disconnected only from this workspace',!connected);
+    await page.selectOption('#connect-channel','IG');
+    await page.fill('#connect-target','@test.shop');
+    await page.click('#connect-submit');
+    await page.waitForSelector('#connect-list strong',{timeout:6000});
+    check('Instagram Unified Login returns to the selected shop',
+      loginChannel==='IG' && (await page.textContent('#connect-list strong')).includes('@test.shop'));
     const addLink = async (channel, name, url) => {
       await page.selectOption('#social-channel',channel);
       await page.fill('#social-name', name);

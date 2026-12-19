@@ -26,12 +26,13 @@ const uuid = (s: unknown) =>
 const key = env("STUDIO_CONNECT_KEY");
 function settings(channel: string) {
   const prefix = "STUDIO_" + channel.toUpperCase();
-  const id = env(prefix + "_APP_ID"),
-    secret = env(prefix + "_APP_SECRET"),
-    config = env("STUDIO_FB_CONFIG_ID");
+  const app = channel === "IG" ? "STUDIO_FB" : prefix;
+  const id = env(app + "_APP_ID"),
+    secret = env(app + "_APP_SECRET"),
+    config = env(prefix + "_CONFIG_ID");
   if (
     !/^[\d]+$/.test(id) || !secret ||
-    channel === "FB" && !/^\d+$/.test(config) ||
+    channel !== "Threads" && !/^\d+$/.test(config) ||
     !/^[A-Za-z0-9+/]{43}=$/.test(key)
   ) return null;
   return { id, secret, config };
@@ -106,7 +107,14 @@ Deno.serve(async (req) => {
         profile.token,
       );
       // Deliberately short connections for staging. Never promise a long-lived grant.
-      const ttl = Math.min(3600, Number(grant.expires_in ?? 3600));
+      const ttl = Math.min(
+        3600,
+        Number(
+          ticket.channel === "IG" && grant.expires_in === 0
+            ? 3600
+            : grant.expires_in ?? 3600,
+        ),
+      );
       if (!Number.isFinite(ttl) || ttl <= 0) {
         return error("Quyền truy cập hết hạn.");
       }

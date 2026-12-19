@@ -1,0 +1,30 @@
+#social-panel,[data-social-card],.social-list{color:#17233c;font-size:14px}
+#social-panel[hidden],#social-panel [hidden]{display:none!important}
+#social-panel h3{font-size:16px;font-weight:750}
+#social-panel p{line-height:1.5;font-size:13px}
+#social-panel article,.social-list{border:1px solid #dfe5ef;border-radius:16px;background:white;padding:16px;min-width:0}
+#social-panel article+article{margin-top:14px}
+#social-shop{font-size:12px;color:#5146bb;font-weight:700;overflow-wrap:anywhere}
+#social-fields{border:0;margin:0;min-width:0;padding:0}
+#social-fields label{display:block;font-size:13px;font-weight:600;margin-top:12px}
+#social-fields select,#social-fields input{display:block;width:100%;min-height:46px;font-size:16px;font-weight:400;color:#17233c;background:white;border:1px solid #cbd5e1;padding:10px;border-radius:12px;margin-top:5px}
+#social-fields button,.social-row button{min-height:44px;padding:0 10px;font-weight:600;color:#4338ca;font-size:13px}
+#social-fields #social-submit{background:#4338ca;color:white;border-radius:12px;padding:0 20px;margin-top:14px}
+#social-feedback{color:#4338ca;overflow-wrap:anywhere}
+#social-feedback:not(:empty){margin-top:12px}
+.social-row,.social-link{display:flex;align-items:center;gap:8px;min-width:0}
+.social-row{border-top:1px solid #eef2f7;margin-top:10px;padding-top:8px;gap:2px}
+.social-row [data-remove]{color:#be123c}
+.social-list{padding:8px 12px;background:#f8fafc;font-size:13px}
+.social-list legend{font-weight:700}
+.social-link{flex:1;min-height:48px;text-align:left;cursor:pointer;color:#4338ca}
+.social-link input{width:19px;height:19px;accent-color:#4f46e5;flex-shrink:0}
+.social-text{display:block;min-width:0;overflow-wrap:anywhere}
+.social-text b{display:block;color:#1e293b}
+.social-list small,.social-text small{display:block;color:#52637d;font-size:12px}
+.social-row button{background:transparent;border:0;cursor:pointer}
+.social-row [data-remove]:hover{background:#fff1f2}
+.social-link{text-decoration:none}
+.social-link:hover b{text-decoration:underline}
+#social-fields button{border:0;cursor:pointer}
+#social-cancel{background:transparent}

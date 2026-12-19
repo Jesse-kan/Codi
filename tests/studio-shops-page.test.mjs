@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import * as social from '../studio-staging/social-ui.mjs';
 import { parseHTML } from 'linkedom';
 
 const html = readFileSync(new URL('../studio-staging/index.html', import.meta.url), 'utf8');
@@ -28,6 +29,7 @@ async function boot({ shops, stored, listFails = false, listError = null, confir
   staff = {}, membersGate = {}, membersFail = {}, apiGate = {}, apiReply = {}, readExtra = {}, pricing = {}, hash = "", allowBootError = false } = {}) {
   const { document, window: dom } = parseHTML(html);
   // Linkedom supplies only a getter for HTMLSelectElement.value.
+  Object.defineProperty(document.getElementById('social-channel'), 'value', {value:'FB',writable:true});
   Object.defineProperty(document.getElementById('set-industry'), 'value', {value:'',writable:true});
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.showModal = () => dialog.setAttribute('open', '');
@@ -98,7 +100,7 @@ async function boot({ shops, stored, listFails = false, listError = null, confir
       const name = list.find((s) => s.workspace_id === ws)?.shop_name || 'Shop';
       const extra = readExtra[ws] || {};
       return { ok: true, status: 200, json: async () => ({
-        revision: revision++, role: roleOf(ws), ai_provider: 'gemini', ai_ready: { gemini: true, claude: false },
+        revision: revision++, social_ready: true, role: roleOf(ws), ai_provider: 'gemini', ai_ready: { gemini: true, claude: false },
         state: extra.state === null ? null : { settings: { shopName: name }, drafts: [], products: [], ...(extra.state || {}) }, posts: extra.posts || [], inbox: [] }) };
     }
     if (body.action === 'save') {
@@ -111,7 +113,7 @@ async function boot({ shops, stored, listFails = false, listError = null, confir
   };
 
   const ctx = vm.createContext({
-    document, localStorage, fetch: fetchFake, URL, console, crypto: { randomUUID: () => 'uuid' }, Promise,
+    social, document, localStorage, fetch: fetchFake, URL, console, crypto: { randomUUID: () => 'uuid' }, Promise,
     setTimeout: setTimeoutFake, clearTimeout: clearTimeoutFake, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: () => {},
     requestAnimationFrame: (cb) => cb(), location: { hash, href: 'https://example.test/studio/' },
     lucide: { createIcons: () => {} }, tailwind: {}, scrollTo: () => {}, __supabase: supabase,
@@ -747,4 +749,67 @@ test('empty shop import pins target and keeps common name and rate, including mi
     assert.equal(p.saves()[0].state.settings.shopName,'Tên chung');
     assert.equal(p.saves()[0].state.settings.rate,rate??undefined);
   }
+});
+
+test('turning on a channel only controls suggestions and never claims a Meta login', async () => {
+  const p = await boot({shops:ownerEditor,hash:'#/content'});
+  p.document.getElementById('toggle-fb').checked=true;
+  p.ctx.updateChannelStatusLabels();
+  assert.doesNotMatch(p.text('status-txt-fb'),/đã kết nối/i);
+});
+
+test('select two accounts explicitly, keep both on approval and clear the list when switching shops', async () => {
+  const links = ['mai','hoa'].map(name=>({channel:'IG',name,url:'https://www.instagram.com/'+name}));
+  const p = await boot({shops:ownerEditor, hash:'#/bai-viet', readExtra:{[A]:{state:{
+    settings:{socialLinks:links}, drafts:[structuredClone(draftA)]
+  }}},apiReply:{approve_post:OK_APPROVE}});
+  assert.equal(p.document.querySelectorAll('[data-target-url]').length,2);
+  await p.ctx.approveDraft('d_1');
+  assert.equal(p.apiOf('approve_post').length,0);
+  for (const link of links) p.ctx.selectDestination('d_1',link.url,true);
+  await p.ctx.approveDraft('d_1');
+  assert.deepEqual(p.apiOf('approve_post')[0].target_urls,links.map(l=>l.url));
+  await p.ctx.switchToShop(B);
+  assert.equal(p.document.querySelectorAll('[data-target-url]').length,0);
+});
+
+test('switching shops asks before dropping a half-entered profile and never carries it over', async () => {
+  let allow = false;
+  const p = await boot({shops:ownerEditor,hash:'#/social',confirmAnswer:()=>allow});
+  const url=p.document.getElementById('social-url');
+  url.value='facebook.com/test';
+  url.dispatchEvent(new p.document.defaultView.Event('input',{bubbles:true}));
+  assert.equal(await p.ctx.switchToShop(B),false);
+  assert.equal(url.value,'facebook.com/test');
+  allow=true;
+  assert.equal(await p.ctx.switchToShop(B),true);
+  assert.equal(url.value,'');
+  assert.equal(p.document.getElementById('social-panel').hidden,true);
+});
+
+test('stale profile links must be explicitly cleared before scheduling',async()=>{
+  const p=await boot({shops:ownerEditor,hash:'#/bai-viet',readExtra:{[A]:{state:{
+    drafts:[{...draftA,targetUrls:['https://www.instagram.com/oldshop']}]
+  }}},apiReply:{approve_post:OK_APPROVE}});
+  await p.ctx.approveDraft('d_1');
+  assert.equal(p.apiOf('approve_post').length,0);
+  p.document.querySelector('[data-reset-targets]').click();
+  await p.ctx.approveDraft('d_1');
+  assert.deepEqual(p.apiOf('approve_post')[0].target_urls,[]);
+});
+
+test('a second destination selected while saving is sent on the next save',async()=>{
+  const saveGate=gate();
+  const socialLinks=['mai','hoa'].map(name=>({name,channel:'IG',url:'https://www.instagram.com/'+name}));
+  const p=await boot({shops:ownerEditor,hash:'#/bai-viet',saveGate,readExtra:{[A]:{state:{
+    settings:{socialLinks},drafts:[structuredClone(draftA)]
+  }}}});
+  p.ctx.selectDestination('d_1',socialLinks[0].url,true);
+  await p.advance(450);
+  p.ctx.selectDestination('d_1',socialLinks[1].url,true);
+  saveGate.open();
+  await settle();
+  await p.advance(500);
+  assert.deepEqual(p.saves().map(call=>call.state.drafts[0].targetUrls),
+    [[socialLinks[0].url],socialLinks.map(x=>x.url)]);
 });

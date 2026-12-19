@@ -633,10 +633,17 @@ try {
             })[name]||[]})
           };
         }` }));
-    await page.route('**/functions/v1/studio-api',r=>r.fulfill({
+    let studioState = null, approved = null;
+    await page.route('**/functions/v1/studio-api',r=>{
+      const body = r.request().postDataJSON();
+      if (body?.action === 'save') studioState = body.state;
+      if (body?.action === 'approve_post') approved = body;
+      return r.fulfill({
       headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},
-      json:{state:null,posts:[],inbox:[],role:'owner',revision:1}
-    }));
+      json:body?.action === 'approve_post' ? {status:'ok',message:'Đã lưu lịch'} :
+        {state:studioState,posts:[],inbox:[],role:'owner',revision:1,social_ready:true}
+      });
+    });
     await page.click('.tab[data-tab="bai-dang"]');
     await page.waitForFunction(()=>document.querySelector('#studio-nav [aria-current]')?.dataset.tabBtn==='drafts');
     await page.evaluate(()=>window.switchTab('schedule'));
@@ -648,6 +655,57 @@ try {
     await page.waitForFunction(()=>document.getElementById('set-rate')?.value==='3950');
     check('Studio pricing comes from the shared shop',await page.inputValue('#set-shop-name')==='Shop Mai' &&
       await page.evaluate(()=>sessionStorage.getItem('codi_active_workspace'))==='w1');
+    await page.click('#settings-back');
+    await page.click('[href="../studio-staging/#/social"]');
+    await page.waitForSelector('#social-panel:not([hidden])');
+    const addLink = async (channel, name, url) => {
+      await page.selectOption('#social-channel',channel);
+      await page.fill('#social-name', name);
+      await page.fill('#social-url', url);
+      await page.click('#social-submit');
+      await page.waitForFunction(()=>!document.querySelector('#social-fields').disabled);
+    };
+    await addLink('FB','CODI Nam','https://facebook.com/codi.men?ref=tracking');
+    await addLink('FB','CODI Phụ kiện','facebook.com/codi.charm');
+    await addLink('IG','CODI Nam','https://instagram.com/codi.men/?igsh=tracking');
+    await addLink('Threads','CODI Nam','https://www.threads.net/@codi.men');
+    check('social directory lists multiple pages',await page.locator('#social-list a').count()===4);
+    await addLink('FB','Trùng','m.facebook.com/Codi.Men');
+    check('duplicate refused', (await page.textContent('#social-feedback')).includes('trùng'));
+    await addLink('FB','Nhầm trang','instagram.com/shop');
+    check('wrong platform refused', (await page.textContent('#social-feedback')).includes('nền tảng'));
+    await page.click("#social-cancel");
+    await page.reload();
+    await page.waitForSelector('#social-list a');
+    check('manual links survive reload without tracking', await page.locator('#social-list a').count()===4 &&
+      await page.locator('#social-list a').first().getAttribute('href')==='https://www.facebook.com/codi.men');
+    await page.locator('[data-edit="1"]').click();
+    await page.fill('#social-name','CODI Charm');
+    await page.click('#social-submit');
+    await page.waitForSelector('#social-list b:text("CODI Charm")');
+    check('edit preserves platform', await page.locator('#social-list a').nth(1).getAttribute('href')==='https://www.facebook.com/codi.charm');
+    const bounds=await page.locator('#social-panel').boundingBox();
+    check('social manager fits phone width', bounds.x+ bounds.width<=390 && bounds.x>=0);
+    await page.locator('#social-panel').screenshot({path:path.join(SHOTS,'social.png')});
+    studioState.drafts=[{id:'multi',channels:['FB','IG'],caption:'Áo sơ mi',line:'Áo',
+      scheduledTime:'2099-01-01 20:00',productIds:[],toneIndex:0}];
+    await page.reload();
+    await page.waitForSelector('#social-list a');
+    await page.evaluate(()=>window.switchTab('drafts'));
+    await page.waitForSelector('[data-target-url]');
+    check('no implicit account selection', await page.locator('[data-target-url]:checked').count()===0);
+    for(const input of await page.locator('[data-target-url]').all()) await input.check();
+    await page.locator('#drafts-list .social-list').screenshot({path:path.join(SHOTS,'destinations.png')});
+    await page.click('#btn-approve-multi');
+    await page.waitForSelector('#btn-approve-multi',{state:'detached',timeout:5000});
+    check('review sends two pages and one Instagram profile', approved?.target_urls.join('|')===
+      'https://www.facebook.com/codi.men|https://www.facebook.com/codi.charm|https://www.instagram.com/codi.men');
+    await page.evaluate(()=>window.switchTab('settings'));
+    page.removeAllListeners('dialog');
+    page.once('dialog', d=>d.accept());
+    await page.locator('[data-remove="0"]').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#social-list a').length===3);
+    check('removed only one account', (await page.locator('#social-list b').allTextContents()).join('|')==='CODI Charm|CODI Nam|CODI Nam');
     check('navigation has no page errors',pageErrors.length===0,pageErrors.join(' / '));
     await ctx.close();
   }

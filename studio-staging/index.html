@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Codi Studio" />
   <meta name="theme-color" content="#FFFFFF" />
-  <title>Codi Studio Staging — Trợ lý Tuyến đồ &amp; Tự động đăng bài</title>
+  <title>Codi Studio Staging | Soạn bài và lên lịch</title>
 
   <!-- Google Fonts: Be Vietnam Pro & Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -127,6 +127,8 @@
     .post-nav button {flex:1;min-height:44px;font-size:14px;font-weight:650}
     #tab-drafts .post-nav button:first-child,#tab-schedule .post-nav button:last-child{background:white;border-radius:11px;color:#5843cf}
   </style>
+  <link rel="stylesheet" href="./social.css">
+  <script type="module" src="./social-ui.mjs"></script>
 </head>
 <body>
 
@@ -319,6 +321,39 @@
         </form>
       </div>
 
+      <section id="social-panel" hidden>
+        <article>
+          <div id="social-shop"></div>
+          <h3>Thêm trang hoặc tài khoản</h3>
+          <p>Lưu nhiều liên kết để chọn khi duyệt bài. Bạn tự đăng trên từng trang. CODI chưa được cấp quyền đăng.</p>
+          <p id="social-unavailable" hidden>Máy chủ chưa hỗ trợ lưu liên kết. Hãy cập nhật Studio rồi tải lại.</p>
+          <form id="social-form">
+            <fieldset id="social-fields">
+              <label>Mạng xã hội
+                <select id="social-channel">
+                  <option value="FB">Facebook Page</option>
+                  <option value="IG">Instagram</option>
+                  <option value="Threads">Threads</option>
+                </select>
+              </label>
+              <label>Tên gợi nhớ
+                <input id="social-name" maxlength="80" required placeholder="Ví dụ CODI Đồ nam">
+              </label>
+              <label>Link trang hoặc hồ sơ
+                <input id="social-url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2048" required>
+              </label>
+              <button id="social-submit" type="submit">Thêm liên kết</button>
+              <button id="social-cancel" type="button" hidden>Hủy</button>
+            </fieldset>
+            <p id="social-feedback" role="status"></p>
+          </form>
+        </article>
+        <article>
+          <h3 id="social-count"></h3>
+          <div id="social-list"></div>
+        </article>
+      </section>
+
       <form id="settings-form" class="space-y-4" onsubmit="saveSettingsForm(event)">
         <!-- Section 1: DNA Shop -->
         <div class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5 shadow-sm">
@@ -393,16 +428,18 @@
         <div class="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3.5 shadow-sm">
           <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
             <i data-lucide="webhook" class="w-4 h-4 text-indigo-600"></i>
-            <h3 class="text-sm font-bold text-slate-900">3. Tự động hóa &amp; Kênh đăng</h3>
+            <h3 class="text-sm font-bold text-slate-900">3. Kênh gợi ý khi soạn bài</h3>
           </div>
 
+          <p class="text-xs text-slate-500">Bật để AI gợi ý kênh cho nháp mới. Chọn trang cụ thể khi duyệt bài.</p>
+          <a href="#/social" data-owner-only onclick="return confirmSettingsNavigation()" class="text-xs font-semibold text-indigo-700">Quản lý liên kết mạng xã hội ›</a>
           <div class="space-y-2.5 pt-1">
             <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
               <div class="flex items-center gap-2.5">
                 <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white flex items-center justify-center font-bold text-xs">IG</div>
                 <div>
                   <div class="text-xs font-bold text-slate-900">Instagram</div>
-                  <div id="status-txt-ig" class="text-[10px] font-semibold text-emerald-600">Đã kết nối</div>
+                  <div id="status-txt-ig" class="text-[10px] font-semibold text-emerald-600">Gợi ý</div>
                 </div>
               </div>
               <label class="relative inline-flex items-center cursor-pointer">
@@ -416,7 +453,7 @@
                 <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs">@</div>
                 <div>
                   <div class="text-xs font-bold text-slate-900">Threads</div>
-                  <div id="status-txt-threads" class="text-[10px] font-semibold text-emerald-600">Đã kết nối</div>
+                  <div id="status-txt-threads" class="text-[10px] font-semibold text-emerald-600">Gợi ý</div>
                 </div>
               </div>
               <label class="relative inline-flex items-center cursor-pointer">
@@ -430,7 +467,7 @@
                 <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs">FB</div>
                 <div>
                   <div class="text-xs font-bold text-slate-900">Facebook Page</div>
-                  <div id="status-txt-fb" class="text-[10px] font-semibold text-slate-400">Chưa kết nối</div>
+                  <div id="status-txt-fb" class="text-[10px] font-semibold text-slate-400">Gợi ý</div>
                 </div>
               </div>
               <label class="relative inline-flex items-center cursor-pointer">
@@ -1085,6 +1122,8 @@ window.CODI_CLOUD = {
 
       function renderCurrentScreen() {
         applyRoleUi();
+        renderSocial?.(cloud?.activeWorkspace(), cloudRole === 'owner', socialReady,
+          state.settings.shopName, state.settings.socialLinks);
         updateNavBadge();
         updateN8nStatusPill();
         switchTab(activeTab);
@@ -1106,11 +1145,13 @@ window.CODI_CLOUD = {
         writeQueue = writeQueue.catch(() => {}).then(async () => {
           if (!unsaved) return;
           const snapshot = cloudSnapshot();
+          // Keep a detached copy so a second checkbox edit during the request stays dirty.
+          const sent = JSON.stringify(snapshot);
           const version = cloudRevision;
           const result = await cloud.request('save', { state: snapshot, revision: version });
           cloudRevision = result.revision;
           cloudHasData = true;
-          unsaved = JSON.stringify(snapshot) !== JSON.stringify(cloudSnapshot());
+          unsaved = sent !== JSON.stringify(cloudSnapshot());
           document.getElementById('studio-migrate').classList.add('hidden');
           syncStatus(unsaved ? 'Có chỉnh sửa mới đang chờ đồng bộ' : 'Đã đồng bộ dữ liệu chung');
         });
@@ -1130,6 +1171,7 @@ window.CODI_CLOUD = {
           if (unsaved) return false;
           cloudRevision = shared.revision;
           cloudRole = shared.role;
+          socialReady = shared.social_ready === true;
           aiShopProvider = shared.ai_provider === 'claude' ? 'claude' : 'gemini';
           aiReady = { gemini: Boolean(shared.ai_ready?.gemini), claude: Boolean(shared.ai_ready?.claude) };
           cloudHasData = Boolean(shared.state);
@@ -1552,6 +1594,7 @@ window.CODI_CLOUD = {
         }
       }
       const prefPanels = {
+        social: ['social-panel', 'Mạng xã hội'],
         lines: ['line-manager', 'Tuyến đồ'], content: ['settings-form', 'Giá bán và nội dung'],
         account: ['studio-account', 'Tài khoản'], members: ['studio-members', 'Thành viên và quyền'],
         ai: ['studio-ai-settings', 'AI soạn bài'], sync: ['studio-cloud-controls', 'Đồng bộ'],
@@ -1567,13 +1610,16 @@ window.CODI_CLOUD = {
       let activeTab = initialTab();
       const contentForm = document.getElementById('settings-form');
       contentForm.addEventListener('input', () => { contentForm.dataset.dirty = 'true'; });
-      const hasContentDraft = () => contentForm.dataset.dirty === 'true';
+      const socialForm = document.getElementById('social-form');
+      const hasContentDraft = () => contentForm.dataset.dirty === 'true' || socialForm.dataset.dirty === 'true';
       function discardContentDraft() {
         if (!hasContentDraft()) return true;
         if (!window.confirm('Bỏ thay đổi cài đặt chưa lưu?')) return false;
         contentForm.dataset.dirty = 'false';
+        if (socialForm.dataset.dirty === 'true') document.getElementById('social-cancel').click();
         return true;
       }
+      window.confirmSettingsNavigation = discardContentDraft;
       window.openPreferences = function () {
         if (cloud && cloudRole === 'owner') location.href = '../don-hang-staging/#/cai-dat';
         else switchTab('settings');
@@ -1762,6 +1808,10 @@ window.CODI_CLOUD = {
         if (!cloud || !shop || wsId === cloud.activeWorkspace()) return false;
         if (migrating || switching || cloudLoading) {
           showToast('Đang tải dữ liệu, thử lại sau giây lát.', 'error');
+          return false;
+        }
+        if (document.getElementById('social-fields').disabled) {
+          showToast('Đang lưu liên kết. Hãy chờ lưu xong rồi đổi shop.', 'error');
           return false;
         }
         if (!discardContentDraft()) return false;
@@ -2178,7 +2228,7 @@ window.CODI_CLOUD = {
       // ==================== NAVIGATION ====================
       function switchTab(tab, updateUrl = true) {
         if (tab !== activeTab && activeTab === 'settings' && !discardContentDraft()) {
-          window.history?.replaceState(null, '', '#/content');
+          window.history?.replaceState(null, '', socialForm.dataset.dirty === 'true' ? '#/social' : '#/content');
           return;
         }
         if (tab !== activeTab && tab !== 'settings' && updateUrl) {
@@ -2579,7 +2629,7 @@ window.CODI_CLOUD = {
                 dayIndex: parseDayIndexFromDateTime(suggestedTime),
                 time: suggestedTime ? extractTimeFromDateTime(suggestedTime) : '',
                 scheduledTime: suggestedTime,
-                channels: channels.length ? [...new Set(channels)] : ['IG', 'Threads'],
+                channels: window.social.suggest(state.settings.channels, channels),
                 productIds: matchedProd ? [matchedProd.id] : [],
                 toneIndex: 0,
                 caption: typeof item.caption === 'string' ? item.caption : ''
@@ -2629,8 +2679,7 @@ window.CODI_CLOUD = {
           const pA = state.products[0];
           const pB = state.products[Math.min(1, state.products.length - 1)];
           const cta = state.settings.cta || 'Inbox shop để tư vấn size nhé!';
-          const activeChannels = Object.keys(state.settings.channels).filter((k) => state.settings.channels[k]);
-          const defaultCh = activeChannels.length ? activeChannels : ['IG', 'Threads'];
+          const defaultCh = window.social.suggest(state.settings.channels, []);
 
           const draft1 = {
             id: 'd_' + Date.now() + '_1',
@@ -2656,7 +2705,7 @@ window.CODI_CLOUD = {
             dayIndex: 6,
             time: '19:00',
             scheduledTime: formatDefaultScheduledTime(6, '19:00'),
-            channels: ['IG', 'Threads'],
+            channels: defaultCh.slice(),
             productIds: [pB.id],
             toneIndex: 2,
             tones: [
@@ -2819,6 +2868,7 @@ window.CODI_CLOUD = {
                 <div class="flex items-center gap-1">${channelPills}</div>
               </div>
 
+              ${window.social?.picker(d, state.settings.socialLinks, cloudRole === 'viewer') || ''}
               <!-- Editable Schedule Time -->
               <div class="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100">
                 <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
@@ -2876,6 +2926,8 @@ window.CODI_CLOUD = {
             return;
           }
           d.channels = d.channels.filter((c) => c !== ch);
+          d.targetUrls = (Array.isArray(d.targetUrls) ? d.targetUrls : []).filter(url =>
+            state.settings.socialLinks?.some(x => x.url === url && d.channels.includes(x.channel)));
         } else {
           d.channels.push(ch);
         }
@@ -2984,6 +3036,10 @@ window.CODI_CLOUD = {
           showToast('Chọn ít nhất một kênh đăng.', 'error');
           return;
         }
+        let destinations;
+        try {
+          destinations = window.social.targets(state.settings.socialLinks, channels, d.targetUrls);
+        } catch (error) { showToast(error.message, 'error'); return; }
         if (!d.caption.trim()) {
           showToast('Nhập caption trước khi duyệt.', 'error');
           document.getElementById('caption-' + d.id)?.focus();
@@ -3014,6 +3070,7 @@ window.CODI_CLOUD = {
               image_path: firstProd?.imagePath || null,
               product_ids: d.productIds,
               channels,
+              target_urls: destinations.map(x => x.url),
               scheduled_time: scheduledTime
             }, scope);
             if (result?.status !== 'ok' || !result.message) {
@@ -3037,7 +3094,7 @@ window.CODI_CLOUD = {
           dayIndex: parseDayIndexFromDateTime(scheduledTime),
           time: extractTimeFromDateTime(scheduledTime),
           scheduledTime,
-          channels,
+          channels, destinations,
           productIds: d.productIds.slice(),
           caption: d.caption,
           status: hasWebhook ? 'Đã lưu lịch' : 'Chờ đăng'
@@ -3138,6 +3195,7 @@ window.CODI_CLOUD = {
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusStyle}">${escapeHtml(p.status)}</span>
               </div>
 
+              ${window.social?.scheduleLinks(p.destinations) || ''}
               <div class="flex gap-2.5">
                 ${firstProd ? `<img src="${escapeHtml(safeImageSrc(firstProd.image))}" alt="Thumb" class="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0" />` : ''}
                 <p class="text-xs text-slate-600 line-clamp-3 leading-relaxed">${escapeHtml(p.caption)}</p>
@@ -3277,9 +3335,47 @@ window.CODI_CLOUD = {
         { name: 'Nhanh gọn kiểu Threads', desc: 'Viết thường tự nhiên, ngắn gọn, dễ kéo bình luận.' }
       ];
 
+      let socialReady = false;
+      let renderSocial;
+      async function persistSocial(items) {
+        const scope = beginAction();
+        if (!scope || cloudRole !== 'owner' || !socialReady || cloudLoading)
+          throw Error('Chưa thể sửa liên kết lúc này. Thử lại khi shop đã tải xong.');
+        // Queue behind any regular edits. Never put an unconfirmed directory in the live state.
+        await flushCloud();
+        if (scopeIsStale(scope)) return false;
+        writeQueue = writeQueue.catch(() => {}).then(async () => {
+          if (scopeIsStale(scope)) return false;
+          const snapshot = cloudSnapshot();
+          snapshot.settings.socialLinks = items;
+          const reply = await cloud.request('save', {state:snapshot,revision:cloudRevision}, scope.ws);
+          if (scopeIsStale(scope)) return false;
+          cloudRevision = reply.revision;
+          cloudHasData = true;
+          state.settings.socialLinks = items;
+          document.getElementById('studio-migrate').classList.add('hidden');
+          return true;
+        });
+        return writeQueue;
+      }
+
+      window.selectDestination = function(id, url, selected) {
+        if (cloudRole === 'viewer' || switching) return;
+        const draft = state.drafts.find(x => x.id === id);
+        if (!draft) return;
+        const selectedUrls = new Set(Array.isArray(draft.targetUrls) ? draft.targetUrls : []);
+        if (selected) selectedUrls.add(url);
+        else selectedUrls.delete(url);
+        draft.targetUrls = (state.settings.socialLinks || [])
+          .filter(x => draft.channels.includes(x.channel) && selectedUrls.has(x.url)).map(x => x.url);
+        saveState();
+      };
+
       function renderSettings() {
+        renderSocial?.(cloud?.activeWorkspace(), cloudRole === 'owner', socialReady,
+          state.settings.shopName, state.settings.socialLinks);
         const s = state.settings;
-        if (!hasContentDraft()) {
+        if (contentForm.dataset.dirty !== 'true') {
         document.getElementById('set-shop-name').value = s.shopName || '';
         document.getElementById('set-industry').value = s.industry || 'Thời trang Nam / Unisex';
         document.getElementById('set-cta').value = s.cta || '';
@@ -3347,7 +3443,7 @@ window.CODI_CLOUD = {
         map.forEach((m) => {
           const on = document.getElementById(m.id).checked;
           const el = document.getElementById(m.txt);
-          el.textContent = on ? 'Đã kết nối' : 'Chưa kết nối';
+          el.textContent = on ? 'Bật gợi ý' : 'Tắt gợi ý';
           el.className = `text-[10px] font-semibold ${on ? 'text-emerald-600' : 'text-slate-400'}`;
         });
       };
@@ -3430,6 +3526,20 @@ window.CODI_CLOUD = {
 
       // ==================== BOOTSTRAP ====================
       window.addEventListener('DOMContentLoaded', () => {
+        if (!window.social) {
+          syncStatus('Không tải được phần mạng xã hội. Hãy tải lại trang.');
+          document.getElementById('header-shop-subtitle').textContent = 'Lỗi tải ứng dụng. Hãy tải lại trang.';
+          return;
+        }
+        renderSocial = window.social.manager(document, persistSocial);
+        document.getElementById('drafts-list').addEventListener('click', event => {
+          const id = event.target.dataset.resetTargets;
+          if (id) { window.selectDestination(id, '', false); renderDrafts(); }
+        });
+        document.getElementById('drafts-list').addEventListener('change', event => {
+          const {draft, targetUrl} = event.target.dataset;
+          if (draft && targetUrl) window.selectDestination(draft, targetUrl, event.target.checked);
+        });
         document.getElementById('javis-draft-file').addEventListener('change', importJavisDrafts);
         updateNavBadge();
         updateN8nStatusPill();

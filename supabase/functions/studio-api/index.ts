@@ -1,3 +1,4 @@
+import { saveLinks, targets } from "../_shared/studio_social.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import { writeRefusal } from "../_shared/studio_roles.mjs";
 import {
@@ -77,8 +78,20 @@ function imagePath(value: unknown, workspace: string) {
 type Post = {
   workspace_id: string; id: string; line: string; caption: string; channels: string[];
   image_path: string | null; scheduled_at: string; status: string; revision: number;
+  destinations: { channel: string; name: string; url: string }[];
   lease_until: string | null;
 };
+
+async function socialDirectory(workspace: string) {
+  const shop = data(await db.from("studio_workspaces").select("state").eq("id", workspace).single());
+  need(shop, "Không tìm thấy shop.", 404);
+  return shop.state?.settings?.socialLinks;
+}
+
+function socialInput<T>(read: () => T): T {
+  try { return read(); }
+  catch (e) { throw new InputError(e instanceof Error ? e.message : "Liên kết không hợp lệ."); }
+}
 
 async function signedImage(path: string | null, seconds: number) {
   if (!path) return "";
@@ -102,7 +115,8 @@ async function sheet(post: Post) {
 }
 
 async function telegram(post: Post) {
-  const base = [`Đến giờ đăng · ${post.line}`, post.channels.join(", "), post.caption].join("\n\n");
+  const pages = (post.destinations || []).map(x => x.channel + " · " + x.name + " " + x.url);
+  const base = [`Đến giờ đăng · ${post.line}`, post.channels.join(", "), ...pages, post.caption].join("\n\n");
   const image = await signedImage(post.image_path, 3600);
   const photo = Boolean(image && base.length <= 1024);
   const suffix = image ? "\n\nẢnh: " + image : "";
@@ -333,12 +347,12 @@ Deno.serve(async (req) => {
     if (body.action === "read") {
       const [w, posts, inbox] = await Promise.all([
         db.from("studio_workspaces").select("state,revision").eq("id", workspace).single(),
-        db.from("studio_posts").select("id,line,caption,channels,product_ids,image_path,scheduled_at,status,revision,sheet_dirty,last_error")
+        db.from("studio_posts").select("id,line,caption,channels,destinations,product_ids,image_path,scheduled_at,status,revision,sheet_dirty,last_error")
           .eq("workspace_id", workspace).order("scheduled_at").limit(500),
         db.from("studio_inbox").select("draft").eq("workspace_id", workspace).is("imported_at", null).order("created_at").limit(20),
       ]);
       // ai_ready only says whether each secret is set. Never put a key value in this response.
-      return reply({ ...data(w), role, ai_provider: await shopProvider(workspace), ai_ready: aiReadiness(env),
+      return reply({ ...data(w), role, social_ready: true, ai_provider: await shopProvider(workspace), ai_ready: aiReadiness(env),
         sync_enabled: syncNote(workspace, bridgeWorkspace()).synced,
         posts: data(posts) || [], inbox: (data(inbox) || []).map(row => row.draft) });
     }
@@ -350,6 +364,9 @@ Deno.serve(async (req) => {
       need(snapshot && typeof snapshot === "object" && Array.isArray(snapshot.products) &&
         Array.isArray(snapshot.drafts) && snapshot.settings && Number.isInteger(body.revision), "Dữ liệu Studio không hợp lệ.");
       for (const entry of [...snapshot.products, ...snapshot.drafts]) postId(entry?.id);
+      need(typeof snapshot.settings === "object" && !Array.isArray(snapshot.settings), "Cài đặt không hợp lệ.");
+      const previous = await socialDirectory(workspace);
+      snapshot.settings.socialLinks = socialInput(() => saveLinks(role, previous, snapshot.settings.socialLinks));
       if (snapshot.settings.lines !== undefined) {
         const checked = cleanLines(snapshot.settings.lines);
         need(checked.ok, String(checked.message));
@@ -374,7 +391,10 @@ Deno.serve(async (req) => {
     const id = postId(body.post_id);
     if (body.action === "approve_post") {
       need(Array.isArray(body.channels) && body.channels.length && body.channels.every((c: string) => channels.includes(c)), "Chọn kênh đăng hợp lệ.");
+      const directory = await socialDirectory(workspace);
+      const destinations = socialInput(() => targets(directory, body.channels, body.target_urls));
       data(await db.from("studio_posts").upsert({
+        destinations,
         workspace_id: workspace, id, line: text(body.tuyen_do, 120), caption: text(body.caption, 4000),
         channels: [...new Set(body.channels)], image_path: imagePath(body.image_path, workspace), scheduled_at: future(body.scheduled_time),
         product_ids: Array.isArray(body.product_ids) ? body.product_ids.slice(0, 20).map(postId) : [],

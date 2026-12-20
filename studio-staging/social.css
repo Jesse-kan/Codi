@@ -5,11 +5,11 @@
 #social-panel article,.social-list{border:1px solid #dfe5ef;border-radius:16px;background:white;padding:16px;min-width:0}
 #social-panel article+article{margin-top:14px}
 #social-shop{font-size:12px;color:#5146bb;font-weight:700;overflow-wrap:anywhere}
-#social-fields{border:0;margin:0;min-width:0;padding:0}
-#social-fields label{display:block;font-size:13px;font-weight:600;margin-top:12px}
-#social-fields select,#social-fields input{display:block;width:100%;min-height:46px;font-size:16px;font-weight:400;color:#17233c;background:white;border:1px solid #cbd5e1;padding:10px;border-radius:12px;margin-top:5px}
-#social-fields button,.social-row button{min-height:44px;padding:0 10px;font-weight:600;color:#4338ca;font-size:13px}
-#social-fields #social-submit{background:#4338ca;color:white;border-radius:12px;padding:0 20px;margin-top:14px}
+:is(#social-fields,#connect-fields){border:0;margin:0;min-width:0;padding:0}
+:is(#social-fields,#connect-fields) label{display:block;font-size:13px;font-weight:600;margin-top:12px}
+:is(#social-fields,#connect-fields) select,:is(#social-fields,#connect-fields) input{display:block;width:100%;min-height:46px;font-size:16px;font-weight:400;color:#17233c;background:white;border:1px solid #cbd5e1;padding:10px;border-radius:12px;margin-top:5px}
+:is(#social-fields,#connect-fields) button,.social-row button{min-height:44px;padding:0 10px;font-weight:600;color:#4338ca;font-size:13px}
+#social-fields #social-submit,#connect-fields #connect-submit{background:#4338ca;color:white;border-radius:12px;padding:0 20px;margin-top:14px}
 #social-feedback{color:#4338ca;overflow-wrap:anywhere}
 #social-feedback:not(:empty){margin-top:12px}
 .social-row,.social-link{display:flex;align-items:center;gap:8px;min-width:0}
@@ -26,5 +26,13 @@
 .social-row [data-remove]:hover{background:#fff1f2}
 .social-link{text-decoration:none}
 .social-link:hover b{text-decoration:underline}
-#social-fields button{border:0;cursor:pointer}
+:is(#social-fields,#connect-fields) button{border:0;cursor:pointer}
 #social-cancel{background:transparent}
+
+#connect-submit:disabled{opacity:.5}
+#connect-message,#connect-setup{margin-top:8px;color:#5746ab}
+#connect-list{margin-top:12px;overflow-wrap:anywhere}
+#connect-list>div{padding:12px 0;border-top:1px solid #e2e8f0}
+#connect-list button,#connect-reload{color:#4338ca;font-weight:600;min-height:44px;margin-right:12px}
+#connect-list button:last-child{color:#be123c}
+#connect-list button:disabled{opacity:.45}

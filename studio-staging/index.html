@@ -888,7 +888,7 @@ window.CODI_CLOUD = {
     const message = String(error?.message || "");
     if (/invalid login credentials/i.test(message)) return "Sai email hoặc mật khẩu.";
     if (/already (been )?registered/i.test(message)) return "Email này đã có tài khoản. Hãy chuyển sang tab Đăng nhập.";
-    if (/email not confirmed/i.test(message)) return "Email chưa được xác nhận. Báo chủ shop tắt \"Confirm email\" trong Supabase (Authentication).";
+    if (/email not confirmed/i.test(message)) return "Hãy xác minh email trước khi đăng nhập.";
     if (/at least \d+ characters|weak|too short/i.test(message)) return "Mật khẩu quá ngắn hoặc quá yếu. Dùng ít nhất 8 ký tự.";
     if (/valid email|invalid format|email address.*invalid/i.test(message)) return "Email không hợp lệ.";
     if (/signups? (are |is )?(not allowed|disabled)/i.test(message)) return "Đăng ký tài khoản mới đang tắt. Báo chủ shop bật Email signup.";
@@ -1750,7 +1750,14 @@ window.CODI_CLOUD = {
           }
           if (!shopsLoaded && shopList.length) {
             shopsLoaded = true;
-            setOpenShop(pickWorkspace(shopList, readStoredShop(), window.CODI_CLOUD.workspaceId));
+            let preferred = readStoredShop();
+            if (!preferred && window.sessionStorage?.getItem('codi-session') !== 'tab') {
+              try {
+                const last=localStorage.getItem('codi-last-shop');
+                if(shopList.some(w=>w.workspace_id===last)) preferred=last;
+              } catch {}
+            }
+            setOpenShop(pickWorkspace(shopList, preferred, window.CODI_CLOUD.workspaceId));
           }
         } catch (error) {
           status = error && error.code === 'MISSING' ? 'unavailable' : 'failed';

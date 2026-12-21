@@ -244,13 +244,7 @@
     </form>
   </dialog>
 
-  <script>
-    // Same public project and publishable key as Studio. No workspaceId: the shop comes from my_workspaces() after login.
-    window.CODI_CLOUD = {
-      url: 'https://eacmockbnbtamfsxrmmc.supabase.co',
-      publishableKey: 'sb_publishable_y2LnyFkAR0jcFgXnP7Hzmg_QDI7X-Fw'
-    };
-  </script>
+  <script src="./cloud-config.js"></script>
   <script type="module">
     import { homeFinance, mountFinance } from './finance.mjs';
     import * as api from './orders-api.mjs';
@@ -305,6 +299,11 @@
 
     // ------------------------------------------------------------ login
     function showLogin() {
+      // A server-side sign-out cannot be cancelled by the unsaved-edits prompt.
+      E.dirty = false;
+      screen.replaceChildren();
+      document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+      setMode('login');
       location.replace('./auth.html');
     }
     $('btn-signout').addEventListener('click', (e) => busy(e.currentTarget, async () => {

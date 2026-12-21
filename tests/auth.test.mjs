@@ -34,3 +34,7 @@ test("new passwords reject short or mismatching confirmations", () => {
   assert.throws(() => checkPassword("correct-length", "different"));
   assert.doesNotThrow(() => checkPassword("correct-length", "correct-length"));
 });
+
+test("after acceptance do not fall back to another shop", () => {
+  assert.equal(chooseShop([shops[0]], "B", true), null);
+});

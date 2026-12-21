@@ -6,10 +6,10 @@ export function authOptions(storage = globalThis.sessionStorage) {
   }
   return { auth };
 }
-export function chooseShop(shops, preferred) {
+export function chooseShop(shops, preferred, strict = false) {
   return (
     shops.find((s) => s.workspace_id === preferred) ??
-    (shops.length === 1 ? shops[0] : null)
+    (!strict && shops.length === 1 ? shops[0] : null)
   );
 }
 export class Notice extends Error {}

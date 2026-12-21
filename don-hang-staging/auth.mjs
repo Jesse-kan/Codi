@@ -289,8 +289,8 @@ function connect() {
   const options = authOptions();
   options.auth.detectSessionInUrl = false;
   return createClient(
-    "https://eacmockbnbtamfsxrmmc.supabase.co",
-    "sb_publishable_y2LnyFkAR0jcFgXnP7Hzmg_QDI7X-Fw",
+    window.CODI_CLOUD.url,
+    window.CODI_CLOUD.publishableKey,
     options,
   );
 }
@@ -314,6 +314,7 @@ async function preview(code) {
   if (!signed) email = data.email;
 }
 function openShop(w) {
+  sessionStorage.removeItem("codi-joined-shop");
   sessionStorage.setItem("codi_active_workspace", w.workspace_id);
   if (remember) localStorage.setItem("codi-last-shop", w.workspace_id);
   location.replace(w.role === "owner" && !preferStudio ? home : studio);
@@ -327,12 +328,13 @@ async function proceed() {
     return view("login");
   }
   email = session.user.email;
-  let chosen;
+  let chosen = sessionStorage.getItem("codi-joined-shop");
   if (invite) {
     view("accept");
     if (email.toLowerCase() !== invite.email)
       throw new Notice("Email không khớp. Hãy dùng tài khoản đã nhận lời mời.");
     chosen = await result(client.rpc("accept_codi_invite", { ticket }));
+    sessionStorage.setItem("codi-joined-shop", chosen);
     ticket = "";
     invite = null;
     view("retry");
@@ -343,6 +345,7 @@ async function proceed() {
     chosen ||
       sessionStorage.getItem("codi_active_workspace") ||
       (remember && localStorage.getItem("codi-last-shop")),
+    !!chosen,
   );
   if (w) return openShop(w);
   view("shops");
@@ -354,6 +357,7 @@ async function submit() {
     return view(signed ? "accept" : "signup");
   }
   if (["login", "existing", "signup", "first", "recover"].includes(v)) {
+    if (v === "first" || v === "recover") remember = false;
     selectPersistence();
     email = val("email").trim();
   }
@@ -393,11 +397,16 @@ async function submit() {
     );
     if (!data.session) throw new Notice("Chưa xác minh được email.");
     signed = true;
-    return otpKind === "recovery" ? view("password") : proceed();
+    if (otpKind === "recovery") {
+      sessionStorage.setItem("codi-reset", data.session.user.email);
+      return view("password");
+    }
+    return proceed();
   }
   if (v === "password") {
     checkPassword(val("pw"), val("again"));
     await result(client.auth.updateUser({ password: val("pw") }));
+    sessionStorage.removeItem("codi-reset");
     view("changed");
   }
 }
@@ -406,7 +415,11 @@ async function action(a) {
   if (a === "logout") {
     await result(client.auth.signOut({ scope: "local" }));
     sessionStorage.removeItem("codi_active_workspace");
-    return location.replace("auth.html");
+    sessionStorage.removeItem("codi-reset");
+    sessionStorage.removeItem("codi-joined-shop");
+    return location.replace(
+      preferStudio ? "auth.html?from=studio" : "auth.html",
+    );
   }
   if (a === "continue" || a === "accept") return proceed();
   if (a.startsWith("shop-")) return openShop(shops[Number(a.slice(5))]);
@@ -468,7 +481,13 @@ guard(async () => {
   const pending = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
   sessionStorage.removeItem(pendingKey);
   const failed = search.has("error") || location.hash.includes("error=");
-  history.replaceState(null, "", location.pathname);
+  if (pending && (failed || search.has("code")))
+    preferStudio = pending.preferStudio;
+  history.replaceState(
+    null,
+    "",
+    location.pathname + (preferStudio ? "?from=studio" : ""),
+  );
   ({ createClient } = await import(
     "https://esm.sh/@supabase/supabase-js@2.95.3"
   ));
@@ -488,9 +507,13 @@ guard(async () => {
   if (session) {
     signed = true;
     email = session.user.email;
+    if (!remember && sessionStorage.getItem("codi-reset") === email)
+      return view("password");
     if (search.has("invite")) return view("invite");
     return proceed();
   }
+  sessionStorage.removeItem("codi-reset");
+  sessionStorage.removeItem("codi-joined-shop");
   view("login");
   if (failed)
     throw new Notice(

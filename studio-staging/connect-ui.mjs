@@ -43,13 +43,22 @@ export function connections(doc, call, canLeave) {
       title.textContent = labels[item.channel] + " · " + item.name + " (" +
         item.account_id + ")";
       const status = doc.createElement("p");
-      const expired = Date.parse(item.expires_at) <= Date.now();
-      status.textContent = expired
-        ? "Phiên thử đã hết hạn. Kết nối lại để tiếp tục."
-        : "Xác thực lần cuối " +
-          new Date(item.verified_at).toLocaleString("vi-VN") +
-          " · Phiên thử đến " +
-          new Date(item.expires_at).toLocaleTimeString("vi-VN");
+      const expired = item.expires_at !== null &&
+        Date.parse(item.expires_at) <= Date.now();
+      const broken = expired || item.status === "broken";
+      status.textContent = broken
+        ? "Cần kết nối lại. " +
+          (item.last_error || "Quyền truy cập đã hết hạn.")
+        : "Đang hoạt động · kiểm tra lần cuối " +
+          new Date(item.checked_at || item.verified_at).toLocaleString(
+            "vi-VN",
+          ) +
+          (item.expires_at
+            ? (item.channel === "Threads"
+              ? " · tự gia hạn trước "
+              : " · hạn đến ") +
+              new Date(item.expires_at).toLocaleDateString("vi-VN")
+            : "");
       row.append(title, status);
       const ws = shop;
       for (

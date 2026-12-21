@@ -182,3 +182,58 @@ export async function open(key, context, box) {
   );
   return new TextDecoder().decode(buf);
 }
+const day = 86400;
+// Swap the login grant for one that lasts. Returns { token, expires_in } where
+// expires_in null means Meta does not expire it (FB Page token from a long-lived
+// user token, Instagram system-user token).
+export async function durable(channel, settings, grant, send = fetch) {
+  const token = grant.access_token;
+  const life = Number(grant.expires_in ?? 0);
+  if (channel === "IG" && !(life > 0)) return { token, expires_in: null };
+  if (channel === "Threads") {
+    // Meta documents this exchange as GET only. The URL is never logged.
+    const u = new URL("https://graph.threads.net/access_token");
+    u.search = new URLSearchParams({
+      grant_type: "th_exchange_token",
+      client_secret: settings.secret,
+      access_token: token,
+    }).toString();
+    const data = await query(send, u.href, {});
+    return long(data);
+  }
+  const body = new URLSearchParams({
+    grant_type: "fb_exchange_token",
+    client_id: settings.id,
+    client_secret: settings.secret,
+    fb_exchange_token: token,
+  });
+  const data = await query(send, graph + "/oauth/access_token", {
+    method: "POST",
+    body,
+  });
+  const out = long(data);
+  // A Page token minted from a long-lived user token does not expire.
+  return channel === "FB" ? { ...out, expires_in: null } : out;
+}
+function long(data) {
+  if (typeof data.access_token !== "string" || !data.access_token) {
+    throw new Unverified("Meta chưa cấp quyền dài hạn. Kết nối lại.");
+  }
+  const life = Number(data.expires_in ?? 0);
+  return { token: data.access_token, expires_in: life > 0 ? life : null };
+}
+// Threads tokens last 60 days. Refresh once fewer than 10 days remain; Meta
+// only allows it after the token is a day old and before it expires.
+export function needsRefresh(channel, expires_at, now = Date.now()) {
+  if (channel !== "Threads" || !expires_at) return false;
+  const left = Date.parse(expires_at) - now;
+  return left > 0 && left < 10 * day * 1000;
+}
+export async function refresh(token, send = fetch) {
+  const u = new URL("https://graph.threads.net/refresh_access_token");
+  u.search = new URLSearchParams({
+    grant_type: "th_refresh_token",
+    access_token: token,
+  }).toString();
+  return long(await query(send, u.href, {}));
+}

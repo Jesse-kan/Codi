@@ -209,10 +209,10 @@ test('a person who belongs ONLY to shop B opens shop B and is not sent to join t
   assert.match(p.text('studio-account-info'), /Biên tập/);
 });
 
-test('a person with no shop at all still sends the join request to the configured shop', async () => {
+test('no invitation means no automatic join request', async () => {
   const p = await boot({ shops: [] });
   const access = p.calls.rpc.filter((c) => c.name === 'request_studio_access');
-  assert.deepEqual(access.map((c) => c.args.ws), [A]);
+  assert.deepEqual(access, []);
   assert.deepEqual(p.reads(), []);
 });
 
@@ -445,9 +445,9 @@ test('a server that does not have my_studio_workspaces yet keeps working on the 
   assert.equal(p.document.getElementById('shop-switcher-btn').classList.contains('hidden'), true);
 });
 
-test('an EMPTY list (loaded fine) may send the join request; if shops show up later the next load picks one', async () => {
+test('an EMPTY list (loaded fine) does not send a join request; if shops show up later the next load picks one', async () => {
   const p = await boot({ shops: [] });
-  assert.deepEqual(p.calls.rpc.filter((c) => c.name === 'request_studio_access').map((c) => c.args.ws), [A]);
+  assert.deepEqual(p.calls.rpc.filter((c) => c.name === 'request_studio_access').map((c) => c.args.ws), []);
   assert.equal(p.document.getElementById('studio-pending').hasAttribute('open'), true);
   p.list.push({ workspace_id: B, shop_name: 'Shop Hai', role: 'editor' }); // the owner of shop B added the person
   await p.ctx.recheckStudioAccess();

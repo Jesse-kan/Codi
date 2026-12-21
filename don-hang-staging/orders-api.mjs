@@ -1,3 +1,4 @@
+import {authOptions} from '../shared/auth.mjs';
 // Owner-side data layer for the shared orders app (Task 8a).
 // Works in the browser and under `node --test`: no DOM access at import time, and the
 // supabase client is injectable (createOrdersApi({client, storage, config, location})).
@@ -140,7 +141,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
         const cfg = config ?? globalThis.window?.CODI_CLOUD;
         if (!cfg?.url || !cfg.publishableKey) throw new OrdersApiError('NO_CONFIG', 'Thiếu cấu hình Codi Cloud.');
         const { createClient } = await import(SUPABASE_JS);
-        return createClient(cfg.url, cfg.publishableKey);
+        return createClient(cfg.url, cfg.publishableKey, authOptions());
       })();
       clientPromise.catch(() => { clientPromise = undefined; });
     }
@@ -176,16 +177,6 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     return res;
   }
 
-  // ---- auth (same flow as Studio: magic link, same-origin session)
-  async function signIn(email) {
-    const loc = here();
-    const u = new URL(loc?.href ?? 'http://localhost/');
-    u.search = ''; u.hash = '';
-    const { error } = await (await getClient()).auth.signInWithOtp({
-      email, options: { emailRedirectTo: u.href, shouldCreateUser: false },
-    });
-    if (error) throw toApiError(error);
-  }
   async function session() {
     const { data, error } = await (await getClient()).auth.getSession();
     if (error) throw toApiError(error);
@@ -471,7 +462,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
   }
 
   return {
-    signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
+    session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
     listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
     listOpenReports, getSettings, getFxData, latestActivity,
     financeReport, saveFinanceEntry, saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
@@ -484,7 +475,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
 // Default browser instance (lazy: nothing touches window or the network until a method is called).
 const defaultApi = createOrdersApi();
 export const {
-  signIn, session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
+  session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
   listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
   listOpenReports, getSettings, getFxData, latestActivity,
   financeReport, saveFinanceEntry, saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,

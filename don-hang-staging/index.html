@@ -184,18 +184,6 @@
 
   <div id="toasts" role="status" aria-live="polite"></div>
 
-  <dialog id="dlg-login" aria-labelledby="login-title">
-    <form id="form-login">
-      <h2 id="login-title">Đăng nhập Codi</h2>
-      <label class="field" for="login-email">Email đã được cấp quyền
-        <input id="login-email" class="input" type="email" required autocomplete="email" />
-      </label>
-      <button class="btn btn-primary" id="login-submit">Gửi link đăng nhập</button>
-      <p id="login-status" role="status" class="small"></p>
-      <p class="small">Dùng mật khẩu hoặc chưa có tài khoản? <a href="../studio-staging/">Đăng nhập hoặc đăng ký ở trang Studio</a>, rồi quay lại đây.</p>
-    </form>
-  </dialog>
-
   <dialog id="dlg-ai" aria-labelledby="ai-title">
     <form id="form-ai">
       <h2 id="ai-title">Nhập nhanh bằng AI</h2>
@@ -256,13 +244,7 @@
     </form>
   </dialog>
 
-  <script>
-    // Same public project and publishable key as Studio. No workspaceId: the shop comes from my_workspaces() after login.
-    window.CODI_CLOUD = {
-      url: 'https://eacmockbnbtamfsxrmmc.supabase.co',
-      publishableKey: 'sb_publishable_y2LnyFkAR0jcFgXnP7Hzmg_QDI7X-Fw'
-    };
-  </script>
+  <script src="./cloud-config.js"></script>
   <script type="module">
     import { homeFinance, mountFinance } from './finance.mjs';
     import * as api from './orders-api.mjs';
@@ -317,24 +299,13 @@
 
     // ------------------------------------------------------------ login
     function showLogin() {
-      setMode('login'); setShopName('Codi Đơn hàng');
-      $('btn-signout').classList.add('hidden'); $('btn-switch').classList.add('hidden');
-      showHero('Cần đăng nhập', 'Đăng nhập bằng email đã được cấp quyền. Một lần đăng nhập dùng chung cho Studio và Đơn hàng.');
-      const d = $('dlg-login');
-      if (!d.open) d.showModal();
+      // A server-side sign-out cannot be cancelled by the unsaved-edits prompt.
+      E.dirty = false;
+      screen.replaceChildren();
+      document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+      setMode('login');
+      location.replace('./auth.html');
     }
-    $('dlg-login').addEventListener('cancel', (e) => e.preventDefault());
-    $('form-login').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const status = $('login-status');
-      status.className = 'small'; status.textContent = '';
-      await busy($('login-submit'), async () => {
-        try {
-          await api.signIn($('login-email').value.trim());
-          status.className = 'ok small'; status.textContent = 'Kiểm tra email để mở link đăng nhập.';
-        } catch (err) { status.className = 'err small'; status.textContent = errText(err); }
-      });
-    });
     $('btn-signout').addEventListener('click', (e) => busy(e.currentTarget, async () => {
       try { await api.signOut(); } catch (err) { toast(errText(err), 'error'); return; }
       clearActiveShop(); await teardown(); showLogin();
@@ -349,18 +320,28 @@
 
     // ------------------------------------------------------------ workspace gate
     async function afterLogin() {
-      $('dlg-login').open && $('dlg-login').close();
+
       $('btn-signout').classList.remove('hidden');
       S.workspaces = await api.listWorkspaces();
       $('btn-switch').classList.toggle('hidden', S.workspaces.length < 2);
       if (S.workspaces.length === 0) {
         clearActiveShop();
         setMode('empty'); setShopName('Codi Đơn hàng');
-        showHero('Tài khoản chưa thuộc shop nào', 'Chỉ tài khoản Quản trị mới xem được Đơn hàng. Đăng ký ở trang Studio, nhờ chủ shop duyệt và cấp quyền Quản trị trong Cài đặt, rồi đăng nhập lại.');
+        showHero('Tài khoản chưa thuộc shop nào', 'Chỉ quản trị viên xem được Đơn hàng. Hãy mở Studio hoặc nhập mã mời.');
+        const link = document.createElement('a');
+        link.href = './auth.html?from=studio'; link.textContent = 'Mở Studio hoặc nhập mã mời';
+        link.className = 'btn btn-primary';
+        $('btn-signout').after(link);
         return;
       }
       let stored;
-      try { stored = sessionStorage.getItem('codi_active_workspace'); } catch {}
+      try {
+        stored = sessionStorage.getItem('codi_active_workspace');
+        if (!stored && sessionStorage.getItem('codi-session') !== 'tab') {
+          const last = localStorage.getItem('codi-last-shop');
+          if (S.workspaces.some(w=>w.id===last)) api.setActiveWorkspace(last);
+        }
+      } catch {}
       if (stored && !S.workspaces.some(w => w.id === stored)) { showPicker(); return; }
       const ws = await api.activeWorkspace();
       if (!ws) { showPicker(); return; }
@@ -379,6 +360,7 @@
       }
     }
     async function enter(ws) {
+      try { if(sessionStorage.getItem('codi-session')!=='tab') localStorage.setItem('codi-last-shop',ws.id); } catch {}
       api.setActiveWorkspace(ws.id); S.ws = ws; setMode('app'); setShopName(ws.shopName || 'Shop chưa đặt tên');
       if (S.unsub) { try { S.unsub(); } catch { /* ignore */ } S.unsub = null; }
       try {

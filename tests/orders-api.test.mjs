@@ -307,14 +307,13 @@ test('telegramTest: ok, and Vietnamese message on failure', async () => {
   await assert.rejects(api(bad).telegramTest(WS1), (e) => e instanceof OrdersApiError && e.message === 'Chưa có chat Telegram');
 });
 
-test('signIn / session / signOut', async () => {
+test('session / signOut share auth with Studio', async () => {
   const c = fakeClient();
   const a = api(c, memStorage(), { location: { href: 'https://h.io/codi/don-hang-staging/?x=1#y' } });
-  await a.signIn('a@b.vn');
-  assert.deepEqual(c.rpcCalls[0], ['signInWithOtp', { email: 'a@b.vn', options: { emailRedirectTo: 'https://h.io/codi/don-hang-staging/', shouldCreateUser: false } }]);
+  assert.equal(a.signIn, undefined);
   assert.equal((await a.session()).access_token, 't');
   await a.signOut();
-  assert.deepEqual(c.rpcCalls[1], ['signOut', { scope: 'local' }]);
+  assert.deepEqual(c.rpcCalls[0], ['signOut', { scope: 'local' }]);
 });
 
 test('customerLinkUrl / defaultLinkBase / shareMessage', () => {

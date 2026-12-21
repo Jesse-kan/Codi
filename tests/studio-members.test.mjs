@@ -54,17 +54,20 @@ test('the Studio page hides write buttons for a viewer and talks to the member R
     'list_studio_members', 'set_studio_member_role', 'remove_studio_member']) {
     assert.ok(page.includes(`"${rpc}"`), rpc);
   }
-  for (const text of ['Thành viên và quyền', 'Đang chờ chủ shop duyệt', 'Kiểm tra lại', 'Đăng ký', 'Đăng nhập']) {
+  for (const text of ['Thành viên và quyền', 'Kiểm tra lại', 'Tạo mã mời', 'Đăng nhập']) {
     assert.ok(page.includes(text), text);
   }
-  assert.match(page, /signInWithPassword/);
-  assert.match(page, /auth\.signUp\(/);
+  const login = readFileSync(new URL('../don-hang-staging/auth.mjs',import.meta.url),'utf8');
+  assert.match(login,/signInWithPassword/);
+  assert.match(login,/auth\.signUp\(/);
+  assert.match(login,/accept_codi_invite/);
+  assert.match(page,/issue_codi_invite/);
+  assert.doesNotMatch(page,/signInWithOtp|auth\.signUp/);
 });
 
 test('every id the members code reads exists in the page', () => {
   const ids = new Set([...page.matchAll(/\bid="([^"$]+)"/g)].map(m => m[1]));
-  const wanted = ['studio-login', 'studio-login-form', 'studio-email', 'studio-password', 'studio-login-submit',
-    'studio-login-status', 'studio-login-link', 'login-tab-in', 'login-tab-up', 'studio-pending',
+  const wanted = ['studio-login', 'studio-login-form', 'invite-email','invite-role','invite-code','studio-login-status', 'studio-pending',
     'studio-pending-title', 'studio-pending-text', 'studio-pending-email', 'studio-pending-check',
     'studio-pending-status', 'studio-members', 'studio-pending-list', 'studio-pending-count',
     'studio-member-list', 'studio-members-status', 'settings-nav-badge', 'studio-account',

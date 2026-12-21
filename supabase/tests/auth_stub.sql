@@ -96,3 +96,11 @@ create table if not exists vault.secrets (
   secret text
 );
 create or replace view vault.decrypted_secrets as select id, name, secret as decrypted_secret from vault.secrets;
+
+-- OTP verification and the Before User Created hook.
+alter table auth.users add column if not exists email_confirmed_at timestamptz;
+do $$ begin
+ if not exists (select 1 from pg_roles where rolname='supabase_auth_admin') then
+   create role supabase_auth_admin nologin;
+ end if;
+end $$;

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="CODI Studio" />
@@ -273,7 +273,8 @@
 
       <div id="studio-account" class="hidden space-y-2 rounded-xl border border-slate-200 bg-white p-3">
         <h3 class="text-sm font-bold text-slate-900">Tài khoản của bạn</h3>
-        <p id="studio-account-info" class="text-xs text-slate-600"></p>
+        <a class="block text-sm text-indigo-700" href="../don-hang-staging/auth.html?invite=1&amp;from=studio">Nhập mã mời</a>
+        <p id="studio-account-info"  class="text-xs text-slate-600"></p>
         <form id="studio-password-form" class="flex gap-2">
           <label class="sr-only" for="studio-new-password">Mật khẩu mới</label>
           <input id="studio-new-password" type="password" minlength="8" required autocomplete="new-password" placeholder="Đặt hoặc đổi mật khẩu (từ 8 ký tự)" class="min-w-0 flex-1 rounded-lg border px-3 py-2 text-xs" />
@@ -301,6 +302,19 @@
           <button type="button" onclick="loadStudioMembers()" class="rounded-lg border px-2 py-1 text-xs">Tải lại</button>
         </div>
         <p class="text-[11px] text-slate-500">Quản trị: làm mọi việc, duyệt thành viên, xem Đơn hàng. Biên tập: sửa kho, bài nháp, lịch và dùng AI. Chỉ xem: chỉ đọc.</p>
+        <div class="space-y-2 rounded-xl bg-indigo-50 p-3 text-sm">
+          <label for="invite-email" class="font-semibold">Mời thành viên bằng email</label>
+          <input id="invite-email" type="email" required placeholder="Email người được mời" class="w-full rounded-lg border p-3">
+          <select id="invite-role" class="w-full rounded-lg border p-3" aria-label="Quyền thành viên mới">
+            <option value="viewer">Chỉ xem</option><option value="editor">Biên tập</option>
+          </select>
+          <div class="flex gap-2">
+            <button type="button" id="invite-create" class="rounded-lg bg-indigo-700 p-3 text-white">Tạo mã mời</button>
+            <button type="button" id="invite-cancel" class="rounded-lg border p-3">Thu hồi mã</button>
+          </div>
+          <p class="text-xs">Gửi riêng mã cho người nhận. Mã dùng một lần trong 24 giờ. Tạo lại sẽ thay mã trước của email này.</p>
+          <p role="status" id="invite-code" class="break-all select-all font-semibold"></p>
+        </div>
         <p id="studio-members-status" role="status" class="text-xs text-rose-600"></p>
         <div>
           <h4 class="mb-1 text-xs font-bold text-slate-700">Chờ duyệt <span id="studio-pending-count" class="text-rose-600"></span></h4>
@@ -705,32 +719,24 @@
   </div>
 
   <dialog id="studio-login" class="w-[min(90vw,28rem)] rounded-2xl bg-white p-6 shadow-xl backdrop:bg-slate-950/60">
-    <div class="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist" aria-label="Đăng nhập hoặc đăng ký">
-      <button type="button" role="tab" id="login-tab-in" aria-selected="true" onclick="setLoginTab('in')" class="rounded-lg bg-white px-3 py-2 text-slate-900 shadow-sm">Đăng nhập</button>
-      <button type="button" role="tab" id="login-tab-up" aria-selected="false" onclick="setLoginTab('up')" class="rounded-lg px-3 py-2 text-slate-500">Đăng ký</button>
+    <div class="text-sm">
+      <form id="studio-login-form" class="space-y-3">
+        <p id="studio-login-status" role="alert"></p>
+        <button class="w-full rounded-xl bg-indigo-600 p-3 text-white">Đăng nhập lại</button>
+        <button type="button" onclick="signOutStudio()">Đăng xuất</button>
+      </form>
     </div>
-    <form id="studio-login-form" class="space-y-3">
-      <h2 id="studio-login-title" class="text-lg font-bold">Đăng nhập Codi Studio</h2>
-      <p id="studio-login-hint" class="text-xs text-slate-500">Đăng nhập bằng email và mật khẩu của bạn.</p>
-      <label class="block text-sm" for="studio-email">Email</label>
-      <input id="studio-email" type="email" required autocomplete="email" class="w-full rounded-lg border px-3 py-2" />
-      <label class="block text-sm" for="studio-password">Mật khẩu (tối thiểu 8 ký tự)</label>
-      <input id="studio-password" type="password" required minlength="8" autocomplete="current-password" class="w-full rounded-lg border px-3 py-2" />
-      <label class="flex items-center gap-2 text-xs text-slate-600"><input id="studio-show-password" type="checkbox" onchange="document.getElementById('studio-password').type = this.checked ? 'text' : 'password'" /> Hiện mật khẩu</label>
-      <button id="studio-login-submit" class="w-full rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white">Đăng nhập</button>
-      <p id="studio-login-status" role="status" class="text-sm"></p>
-      <button type="button" id="studio-login-link" class="text-xs text-slate-500 underline">Chủ shop chưa đặt mật khẩu? Gửi link đăng nhập qua email</button>
-    </form>
   </dialog>
 
   <dialog id="studio-pending" class="w-[min(90vw,28rem)] rounded-2xl bg-white p-6 shadow-xl backdrop:bg-slate-950/60">
     <div class="space-y-3">
-      <h2 id="studio-pending-title" class="text-lg font-bold">Đang chờ chủ shop duyệt</h2>
+      <h2 id="studio-pending-title" class="text-lg font-bold">Chưa có quyền vào shop</h2>
       <p id="studio-pending-text" class="text-sm text-slate-600"></p>
       <p id="studio-pending-email" class="text-xs font-semibold text-slate-500"></p>
       <p id="studio-pending-status" role="status" class="text-sm text-rose-600"></p>
       <div class="flex gap-2">
-        <button type="button" id="studio-pending-check" onclick="recheckStudioAccess()" class="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white">Kiểm tra lại</button>
+        <a href="../don-hang-staging/auth.html?invite=1&amp;from=studio" class="block text-indigo-700">Nhập mã mời</a>
+        <button type="button" id="studio-pending-check"  onclick="recheckStudioAccess()" class="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white">Kiểm tra lại</button>
         <button type="button" onclick="signOutStudio()" class="flex-1 rounded-lg border px-3 py-2 text-sm font-bold">Đăng xuất</button>
       </div>
     </div>
@@ -784,7 +790,10 @@ window.CODI_CLOUD = {
 
   let clientPromise;
   const client = () => clientPromise ??= import("https://esm.sh/@supabase/supabase-js@2.95.3")
-    .then(({ createClient }) => createClient(config.url, config.publishableKey));
+    .then(({ createClient }) => createClient(config.url, config.publishableKey, {
+      auth: {flowType:'pkce', ...(window.sessionStorage?.getItem('codi-session')==='tab'
+        ? {storage:window.sessionStorage,storageKey:'codi-tab-auth'} : {})}
+    }));
 
   async function session() {
     const { data, error } = await (await client()).auth.getSession();
@@ -893,29 +902,8 @@ window.CODI_CLOUD = {
     request,
     signedImage,
     uploadImage,
-    async signInPassword(email, password) {
-      const { error } = await (await client()).auth.signInWithPassword({ email, password });
-      if (error) throw new Error(authError(error));
-    },
-    // Needs "Confirm email" OFF in Supabase: signUp then returns a session and the user is logged in at once.
-    async signUp(email, password) {
-      const { data, error } = await (await client()).auth.signUp({ email, password });
-      if (error) throw new Error(authError(error));
-      if (data.user?.identities?.length === 0) throw new Error("Email này đã có tài khoản. Hãy chuyển sang tab Đăng nhập.");
-      if (!data.session) {
-        throw new Error("Đã tạo tài khoản nhưng chưa đăng nhập được vì Supabase đang bật xác nhận email. Báo chủ shop tắt \"Confirm email\", rồi đăng nhập lại.");
-      }
-    },
-    // For accounts created before passwords existed (the shop owner): the old email link.
-    async signInLink(email) {
-      const redirect = new URL(location.href);
-      redirect.search = "";
-      redirect.hash = "";
-      const { error } = await (await client()).auth.signInWithOtp({
-        email, options: { emailRedirectTo: redirect.href, shouldCreateUser: false }
-      });
-      if (error) throw new Error(authError(error));
-    },
+    issueInvite: (ws, recipient, role) => rpc('issue_codi_invite', {ws,recipient,member_role:role}),
+    cancelInvite: (ws, recipient) => rpc('cancel_codi_invite', {ws,recipient}),
     async setPassword(password) {
       const { error } = await (await client()).auth.updateUser({ password });
       if (error) throw new Error(authError(error));
@@ -1305,7 +1293,7 @@ window.CODI_CLOUD = {
 
       // ==================== TÀI KHOẢN VÀ THÀNH VIÊN ====================
       const ROLE_LABELS = { owner: 'Quản trị', editor: 'Biên tập', viewer: 'Chỉ xem' };
-      let loginMode = 'in';
+
       let pendingCount = 0;
       let cloudStarted = false;
       let accountEmail = '';
@@ -1319,6 +1307,9 @@ window.CODI_CLOUD = {
         // Always empty the lists first: the rows on screen belong to the PREVIOUS shop, and the new shop's list may be
         // slow or fail. Bumping the epoch also makes any answer still on its way for the old shop drop itself.
         membersEpoch++;
+        document.getElementById('invite-email').value='';
+        document.getElementById('invite-code').textContent='';
+        document.getElementById('invite-role').selectedIndex=0;
         document.getElementById('studio-pending-list').innerHTML = '';
         document.getElementById('studio-member-list').innerHTML = '';
         document.getElementById('studio-pending-count').textContent = '';
@@ -1409,35 +1400,11 @@ window.CODI_CLOUD = {
         badge.classList.toggle('hidden', !(count > 0 && cloudRole === 'owner'));
       }
 
-      window.setLoginTab = function (mode) {
-        loginMode = mode === 'up' ? 'up' : 'in';
-        const up = loginMode === 'up';
-        const on = 'rounded-lg bg-white px-3 py-2 text-slate-900 shadow-sm';
-        const off = 'rounded-lg px-3 py-2 text-slate-500';
-        const tabIn = document.getElementById('login-tab-in');
-        const tabUp = document.getElementById('login-tab-up');
-        tabIn.className = up ? off : on;
-        tabUp.className = up ? on : off;
-        tabIn.setAttribute('aria-selected', String(!up));
-        tabUp.setAttribute('aria-selected', String(up));
-        document.getElementById('studio-login-title').textContent = up ? 'Đăng ký tài khoản Codi Studio' : 'Đăng nhập Codi Studio';
-        document.getElementById('studio-login-hint').textContent = up
-          ? 'Tạo tài khoản bằng email và mật khẩu. Sau khi đăng ký, chủ shop cần duyệt thì bạn mới vào được.'
-          : 'Đăng nhập bằng email và mật khẩu của bạn.';
-        document.getElementById('studio-login-submit').textContent = up ? 'Đăng ký' : 'Đăng nhập';
-        document.getElementById('studio-password').autocomplete = up ? 'new-password' : 'current-password';
-        document.getElementById('studio-login-link').classList.toggle('hidden', up);
-        document.getElementById('studio-login-status').textContent = '';
-      };
-
       function showPending(result) {
-        const rejected = result.status === 'rejected';
-        document.getElementById('studio-pending-title').textContent = rejected ? 'Yêu cầu chưa được chấp nhận' : 'Đang chờ chủ shop duyệt';
-        document.getElementById('studio-pending-text').textContent = rejected
-          ? 'Chủ shop đã từ chối yêu cầu của tài khoản này. Nếu bạn nghĩ đây là nhầm lẫn, hãy liên hệ chủ shop.'
-          : 'Tài khoản đã đăng ký. Khi chủ shop duyệt và chọn quyền cho bạn, bấm Kiểm tra lại để vào Studio.';
+        document.getElementById('studio-pending-title').textContent = 'Chưa có quyền vào shop';
+        document.getElementById('studio-pending-text').textContent = 'Nhập mã mời của quản trị viên để tham gia cửa hàng.';
         document.getElementById('studio-pending-email').textContent = result.email || '';
-        document.getElementById('studio-pending-check').classList.toggle('hidden', rejected);
+
         const dialog = document.getElementById('studio-pending');
         if (!dialog.open) dialog.showModal();
       }
@@ -1447,7 +1414,7 @@ window.CODI_CLOUD = {
         status.textContent = '';
         try {
           await enterStudio();
-          if (document.getElementById('studio-pending').open) status.textContent = 'Chủ shop chưa duyệt. Thử lại sau nhé.';
+          if (document.getElementById('studio-pending').open) status.textContent = 'Chưa thấy cửa hàng nào dành cho email này.';
         } catch (error) { status.textContent = error.message; }
       };
 
@@ -1455,12 +1422,18 @@ window.CODI_CLOUD = {
       async function enterStudio() {
         const user = await cloud.user();
         // Pick the open shop BEFORE asking for access: a person who belongs only to shop B must be recognised in B,
-        // not sent to join the configured shop A. An empty list keeps the configured shop (join request); a failed list stops here.
+        // not sent to join the configured shop A. An empty list needs an invitation. A failed list stops here.
         accountEmail = user?.email || '';
         // A FAILED list is not an empty list: the person may belong to shop B, and asking for access now would file a
         // join request for the configured shop A. Stop here; trying again (login button or reload) loads the list anew.
-        if (await loadWorkspaces() === 'failed') {
+        const listed = await loadWorkspaces();
+        if (listed === 'failed') {
           throw new Error('Chưa tải được danh sách shop của bạn nên chưa vào Studio, và chưa gửi yêu cầu vào shop nào. Kiểm tra mạng rồi bấm Đăng nhập lại hoặc tải lại trang.');
+        }
+        if (listed==='loaded' && !shopList.length) {
+          document.getElementById('studio-login').close();
+          showPending({status:'invitation',email:accountEmail});
+          return false;
         }
         let access;
         try { access = await cloud.access(); }
@@ -1479,7 +1452,10 @@ window.CODI_CLOUD = {
         document.getElementById('studio-login').close();
         cloudRole = access.role;
         await pullCloud();
-        try { window.sessionStorage?.setItem('codi_active_workspace', cloud.activeWorkspace()); } catch {}
+        try {
+          window.sessionStorage?.setItem('codi_active_workspace',cloud.activeWorkspace());
+          if(window.sessionStorage && window.sessionStorage.getItem('codi-session')!=='tab') localStorage.setItem('codi-last-shop',cloud.activeWorkspace());
+        } catch {}
         if (currentSection() === 'shops') {
           window.history?.replaceState(null, '', '#/kho-do');
           window.openShopPicker();
@@ -1575,6 +1551,27 @@ window.CODI_CLOUD = {
         return memberAction(() => cloud.removeMember(uid), 'Đã xóa thành viên.');
       };
 
+      const inviteAddress = document.getElementById('invite-email');
+      const inviteOutput = document.getElementById('invite-code');
+      const inviteRole = document.getElementById('invite-role');
+      for (const field of [inviteAddress,inviteRole]) field.addEventListener('input',()=>inviteOutput.textContent='');
+      for (const action of ['create','cancel']) {
+        const button = document.getElementById('invite-'+action);
+        button.addEventListener('click',async()=>{
+          if (cloudRole !== 'owner' || !inviteAddress.reportValidity()) return;
+          const ws=cloud.activeWorkspace(), epoch=membersEpoch, recipient=inviteAddress.value.trim(), role=inviteRole.value;
+          const controls=[inviteAddress,inviteRole,button.parentElement.querySelector('#invite-create'),button.parentElement.querySelector('#invite-cancel')];
+          controls.forEach(el=>el.disabled=true);
+          inviteOutput.textContent='';
+          try {
+            const answer=action==='create' ? await cloud.issueInvite(ws,recipient,role) : await cloud.cancelInvite(ws,recipient);
+            if (epoch===membersEpoch && ws===cloud.activeWorkspace()) inviteOutput.textContent=action==='create'
+              ? answer : (answer?'Đã thu hồi mã mời.':'Không có mã cho email này.');
+          } catch(error) { if(epoch===membersEpoch)inviteOutput.textContent=error.message; }
+          finally { controls.forEach(el=>el.disabled=false); }
+        });
+      }
+
       async function startCloud() {
         if (!cloud) return;
         const login = document.getElementById('studio-login');
@@ -1583,25 +1580,11 @@ window.CODI_CLOUD = {
         document.getElementById('studio-pending').addEventListener('cancel', event => event.preventDefault());
         document.getElementById('studio-login-form').addEventListener('submit', async event => {
           event.preventDefault();
-          const submit = document.getElementById('studio-login-submit');
-          const email = document.getElementById('studio-email').value.trim();
-          const password = document.getElementById('studio-password').value;
-          submit.disabled = true;
           status.textContent = '';
           try {
-            if (loginMode === 'up') await cloud.signUp(email, password);
-            else await cloud.signInPassword(email, password);
+            if (!await cloud.session()) return location.replace('../don-hang-staging/auth.html?from=studio');
             await enterStudio();
-          } catch (error) { status.textContent = error.message; }
-          finally { submit.disabled = false; }
-        });
-        document.getElementById('studio-login-link').addEventListener('click', async () => {
-          const email = document.getElementById('studio-email').value.trim();
-          if (!email) { status.textContent = 'Nhập email trước, rồi bấm lại.'; return; }
-          try {
-            await cloud.signInLink(email);
-            status.textContent = 'Kiểm tra email để mở link đăng nhập.';
-          } catch (error) { status.textContent = error.message; }
+          } catch (error) { status.textContent=error.message; }
         });
         document.getElementById('studio-password-form').addEventListener('submit', async event => {
           event.preventDefault();
@@ -1613,7 +1596,7 @@ window.CODI_CLOUD = {
           } catch (error) { showToast(error.message, 'error'); }
         });
         try {
-          if (!await cloud.session()) { login.showModal(); return; }
+          if (!await cloud.session()) return location.replace('../don-hang-staging/auth.html?from=studio');
           cloudRole = 'viewer';
           await enterStudio();
         } catch (error) {
@@ -1879,7 +1862,10 @@ window.CODI_CLOUD = {
           showToast(message, 'error');
           return false;
         }
-        try { (window.sessionStorage || localStorage).setItem('codi_active_workspace', wsId); } catch { /* blocked storage */ }
+        try {
+          (window.sessionStorage || localStorage).setItem('codi_active_workspace', wsId);
+          if(window.sessionStorage && window.sessionStorage.getItem('codi-session')!=='tab') localStorage.setItem('codi-last-shop',wsId);
+        } catch { /* blocked storage */ }
         applyRoleUi();
         renderAccountUi();
         renderShopSwitcher();

@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://esm.sh; style-src 'self' 'unsafe-inline'; connect-src 'self' https://eacmockbnbtamfsxrmmc.supabase.co; form-action 'none'; base-uri 'none'"
+    />
+    <link rel="icon" href="../brand/codi-icon.svg" />
+    <title>CODI · Đăng nhập</title>
+    <style>
+      :root {
+        --blue: #3735b2;
+        --ink: #171d3c;
+        --sub: #5e6782;
+        --line: #d7dbee;
+        --mist: #f0f3ff;
+        --sky: #38bdf8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          15px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Arial,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input {
+        color: inherit;
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+        border: 0;
+        background: none;
+        min-height: 44px;
+        padding: 0;
+        display: inline-flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: center;
+        color: var(--blue);
+        font-weight: 600;
+        touch-action: manipulation;
+        transition:
+          background 0.18s,
+          transform 0.18s;
+      }
+      button:active {
+        transform: scale(0.98);
+      }
+      button:hover {
+        color: #191575;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #9ed9ff;
+        outline-offset: 3px;
+      }
+      svg {
+        flex: none;
+        display: block;
+      }
+      p,
+      h1,
+      h2 {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        letter-spacing: -0.035em;
+        line-height: 1.23;
+        font-size: clamp(26px, 2.5vw, 34px);
+        font-weight: 700;
+      }
+      p {
+        color: var(--sub);
+        margin-top: 9px;
+        text-wrap: pretty;
+      }
+      .body {
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        grid-template-columns: 48% auto;
+      }
+      aside {
+        background: linear-gradient(150deg, #f2f6ff, #e3e9ff);
+        position: relative;
+        display: grid;
+        place-items: center;
+        padding: 80px 0 42px;
+      }
+      header {
+        position: absolute;
+        top: max(28px, env(safe-area-inset-top));
+        left: 4%;
+        right: 4%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        z-index: 1;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        font-size: 23px;
+        font-weight: 800;
+        letter-spacing: -0.04em;
+      }
+      .logo {
+        width: 42px;
+        height: 42px;
+        border-radius: 27%;
+        box-shadow: 0 4px 8px #24298314;
+      }
+      .preview {
+        font-size: 13px;
+        color: var(--sub);
+        gap: 6px;
+      }
+      .preview svg {
+        width: 16px;
+      }
+      .scene {
+        width: min(92%, 650px);
+        text-align: center;
+      }
+      .scene svg {
+        width: 100%;
+        height: auto;
+      }
+      .scene h2 {
+        margin-top: 19px;
+        font-size: clamp(22px, 2.2vw, 32px);
+      }
+      .scene p {
+        max-width: 32ch;
+        margin: 10px auto 0;
+        font-size: 16px;
+      }
+      section {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 90px 7% 48px;
+      }
+      main {
+        width: min(100%, 396px);
+        min-width: 0;
+      }
+      main > p {
+        margin-bottom: 22px;
+      }
+      .intro {
+        margin-bottom: 28px;
+      }
+      .intro p {
+        margin-top: 8px;
+      }
+      .field {
+        display: block;
+        font-weight: 600;
+        font-size: 14px;
+        margin: 16px 0 0;
+      }
+      .wrap {
+        display: flex;
+        align-items: center;
+        position: relative;
+        margin-top: 7px;
+      }
+      .wrap > svg {
+        position: absolute;
+        left: 16px;
+        color: #747d9a;
+        pointer-events: none;
+      }
+      .wrap button {
+        position: absolute;
+        right: 3px;
+        width: 46px;
+        color: #69718b;
+      }
+      .wrap input {
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        padding: 0 16px 0 47px;
+        height: 54px;
+        width: 100%;
+        min-width: 0;
+        background: white;
+        font-size: 16px;
+        outline: none;
+        box-shadow: 0 2px 3px #171d3c03;
+      }
+      .wrap input:focus {
+        border-color: var(--blue);
+        box-shadow: 0 0 0 3px #3934b510;
+      }
+      .wrap input.secret {
+        padding-right: 51px;
+      }
+      input::placeholder {
+        color: #868da4;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 5px 0 10px;
+        gap: 4px;
+      }
+      .bar > * {
+        font-size: 14px;
+      }
+      .bar > h2 {
+        font-size: 22px;
+      }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        min-height: 44px;
+      }
+      .check input {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--blue);
+        margin: 0;
+      }
+      .primary,
+      .outline,
+      .row {
+        display: flex;
+        width: 100%;
+        border-radius: 13px;
+        font-weight: 650;
+        min-height: 54px;
+        font-size: 16px;
+      }
+      .primary {
+        background: var(--blue);
+        color: white;
+        box-shadow: 0 5px 12px #302cb71c;
+      }
+      .primary:hover {
+        background: #282589;
+        color: white;
+      }
+      .outline,
+      .row {
+        border: 1px solid var(--line);
+        color: var(--ink);
+        background: white;
+      }
+      .outline:hover,
+      .row:hover {
+        background: var(--mist);
+      }
+      .sep {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        color: var(--sub);
+        font-size: 13px;
+        margin: 20px 0;
+      }
+      .sep:before,
+      .sep:after {
+        content: "";
+        height: 1px;
+        background: #e3e5f1;
+        flex: 1;
+      }
+      .below {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        color: var(--sub);
+        margin-top: 16px;
+        font-size: 15px;
+        flex-wrap: wrap;
+      }
+      .back {
+        font-size: 14px;
+        margin-bottom: 14px;
+        gap: 6px;
+      }
+      .gap {
+        margin-top: 21px;
+      }
+      .hint {
+        font-size: 13px;
+        color: var(--sub);
+        margin-top: 12px;
+      }
+      .hint button {
+        min-height: 36px;
+      }
+      .notice {
+        padding: 14px 16px;
+        background: var(--mist);
+        color: #343879;
+        border-radius: 14px;
+        font-size: 14px;
+        margin: 18px 0;
+      }
+      .notice b {
+        display: block;
+        font-size: 16px;
+      }
+      .error:not(:empty) {
+        font-size: 14px;
+        color: #af2841;
+        margin: 10px 0 12px;
+      }
+      .error:focus {
+        outline: none;
+      }
+      .symbol {
+        width: 62px;
+        height: 62px;
+        background: var(--mist);
+        display: grid;
+        place-items: center;
+        color: var(--blue);
+        border-radius: 19px;
+        margin: 0 0 24px;
+      }
+      .symbol svg {
+        height: 30px;
+        width: 30px;
+      }
+      .row {
+        position: relative;
+        justify-content: flex-start;
+        gap: 13px;
+        padding: 13px 14px;
+        margin: 12px 0;
+        text-align: left;
+        font-size: 15px;
+      }
+      .row span:nth-child(2) {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .row small {
+        display: block;
+        color: var(--sub);
+        font-weight: 400;
+        font-size: 13px;
+      }
+      .avatar {
+        width: 38px;
+        height: 38px;
+        display: grid;
+        place-items: center;
+        color: var(--blue);
+        background: var(--mist);
+        border-radius: 50%;
+        flex: none;
+      }
+      dialog {
+        width: min(92%, 415px);
+        max-height: 90dvh;
+        border: 0;
+        padding: 24px;
+        border-radius: 24px;
+        box-shadow: 0 24px 80px #15134429;
+        color: var(--ink);
+      }
+      dialog::backdrop {
+        background: #11194266;
+        backdrop-filter: blur(4px);
+      }
+      dialog h2 {
+        font-size: 23px;
+      }
+      dialog .bar {
+        margin-top: -5px;
+      }
+      dialog .bar button {
+        width: 44px;
+      }
+      dialog p {
+        font-size: 14px;
+        margin: 4px 0 18px;
+      }
+      .splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9;
+        background: white;
+        display: grid;
+        place-items: center;
+      }
+      .splash .brand {
+        display: grid;
+        justify-items: center;
+        font-size: 28px;
+        animation: arrive 0.4s ease;
+      }
+      .splash .logo {
+        width: 88px;
+        height: 88px;
+      }
+      .fresh {
+        animation: arrive 0.25s ease;
+      }
+      @keyframes arrive {
+        from {
+          opacity: 0.2;
+          transform: translateY(6px);
+        }
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 780px) {
+        .body {
+          display: flex;
+          flex-direction: column;
+          min-height: 100svh;
+          padding: 0 max(22px, env(safe-area-inset-left))
+            max(15px, env(safe-area-inset-bottom));
+          background: linear-gradient(#f2f5ff, white 32vh);
+        }
+        header {
+          position: static;
+          width: 100%;
+          max-width: 480px;
+          margin: max(14px, env(safe-area-inset-top)) auto 0;
+        }
+        .logo {
+          width: 36px;
+          height: 36px;
+        }
+        .brand {
+          font-size: 21px;
+          gap: 9px;
+        }
+        aside {
+          display: none;
+          padding: 0;
+          background: none;
+        }
+        body[data-view="login"] aside {
+          display: grid;
+        }
+        .scene {
+          width: auto;
+        }
+        .scene svg {
+          height: clamp(108px, 21svh, 205px);
+          max-width: 90vw;
+          width: auto;
+        }
+        .scene h2,
+        .scene p {
+          display: none;
+        }
+        section {
+          padding: 0;
+          width: 100%;
+          margin: clamp(16px, 5vh, 65px) auto 0;
+        }
+        body[data-view="login"] section {
+          margin: 6px auto 0;
+        }
+        body[data-view="login"] .intro {
+          text-align: center;
+        }
+        body[data-view="login"] .hint {
+          font-size: 12px;
+          margin-top: 9px;
+        }
+        .intro {
+          margin-bottom: 22px;
+        }
+        h1 {
+          font-size: 28px;
+        }
+        .intro p {
+          font-size: 14px;
+        }
+        .field {
+          margin-top: 14px;
+        }
+        .wrap input,
+        .primary,
+        .outline {
+          height: 52px;
+          min-height: 52px;
+        }
+        .sep {
+          margin: 17px 0;
+        }
+        .below {
+          margin-top: 13px;
+        }
+        .back {
+          margin-bottom: 10px;
+        }
+        dialog {
+          margin: auto auto 0;
+          width: 100%;
+          max-width: 100%;
+          border-radius: 26px 26px 0 0;
+          padding: 20px 22px max(22px, env(safe-area-inset-bottom));
+        }
+      }
+      @media (max-width: 780px) and (max-height: 740px) {
+        .scene svg {
+          height: clamp(72px, 15svh, 111px);
+        }
+        header {
+          margin-top: 8px;
+        }
+        .intro {
+          margin-bottom: 15px;
+        }
+        .field {
+          margin-top: 10px;
+        }
+        .sep {
+          margin: 13px 0;
+        }
+        .below {
+          margin-top: 6px;
+        }
+        .bar {
+          margin: 1px 0 5px;
+        }
+        h1 {
+          font-size: 25px;
+        }
+      }
+      @media (max-width: 355px) {
+        .body {
+          padding-inline: 16px;
+        }
+        .bar > *,
+        .below {
+          font-size: 13px;
+        }
+      }
+      @media (max-width: 780px) {
+        body[data-view="signup"] section {
+          margin-top: 4px;
+        }
+        body[data-view="signup"] .intro,
+        body[data-view="signup"] .back {
+          margin-bottom: 6px;
+        }
+        body[data-view="signup"] .notice {
+          margin: 10px 0;
+          padding: 10px 14px;
+        }
+        body[data-view="signup"] .field {
+          margin-top: 10px;
+        }
+        body[data-view="signup"] .sep {
+          margin: 12px 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      .notice {
+        overflow-wrap: anywhere;
+      }
+      .wrap input:read-only {
+        background: #f4f6fc;
+      }
+      h1:focus {
+        outline: none;
+      }
+    </style>
+  </head>
+  <body data-view="login">
+    <div class="body">
+      <header>
+        <div class="brand">
+          <img class="logo" alt="" src="../brand/icon-192.png" />CODI
+        </div>
+      </header>
+      <aside>
+        <div class="scene">
+          <svg
+            viewBox="0 0 540 350"
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <defs>
+              <linearGradient id="wall" x2="0" y2="1">
+                <stop stop-color="#c4d1ff" />
+                <stop offset="1" stop-color="#f5f7ff" />
+              </linearGradient>
+              <linearGradient id="awning" x2="0" y2="1">
+                <stop stop-color="#898afa" />
+                <stop offset="1" stop-color="#4345bc" />
+              </linearGradient>
+              <linearGradient id="window" x2="0.5" y2="1">
+                <stop stop-color="#bbddff" />
+                <stop offset="1" stop-color="#ebfaff" />
+              </linearGradient>
+              <path
+                id="gleam"
+                d="M0 -17Q2 -2 14 0Q2 2 0 17Q-2 2 -14 0Q-2 -2 0 -17"
+              />
+              <g id="stripe"><path d="M0 0h37v9a18.5 18.5 0 0 1-37 0z" /></g>
+            </defs>
+            <ellipse cx="272" cy="316" rx="218" ry="12" fill="#ccd5fa" />
+            <path d="M63 301a211 211 0 0 1 422 0" fill="#dce5ff" />
+            <g fill="#7a81f0">
+              <use href="#gleam" x="96" y="120" />
+              <use href="#gleam" x="419" y="76" />
+              <circle cx="109" cy="157" r="4" />
+              <circle cx="384" cy="42" r="4" />
+            </g>
+            <g fill="#f9ad60">
+              <use href="#gleam" x="466" y="176" />
+              <use href="#gleam" x="158" y="51" />
+            </g>
+            <g
+              stroke="#293575"
+              stroke-width="3.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect
+                x="137"
+                y="78"
+                width="276"
+                height="231"
+                rx="7"
+                fill="#9daff4"
+              />
+              <rect
+                x="137"
+                y="78"
+                width="255"
+                height="231"
+                rx="5"
+                fill="url(#wall)"
+              />
+              <rect
+                x="152"
+                y="146"
+                width="142"
+                height="139"
+                fill="#fff"
+                rx="5"
+              />
+              <rect
+                x="159"
+                y="149"
+                width="128"
+                height="125"
+                rx="3"
+                fill="url(#window)"
+              />
+              <path
+                d="m164 227 74-74h21l-95 95zM213 270l70-70v14l-56 56z"
+                fill="white"
+                opacity=".57"
+                stroke="none"
+              />
+              <path d="M169 183h107M185 182v-17m77 17v-17" fill="none" />
+              <path d="M206 193l-20 9v43h36v-43z" fill="#9395f7" />
+              <path
+                d="M202 191q1-7 6-5c6 2-1 9-1 9l-16 10h33l-17-10"
+                fill="none"
+                stroke-width="2.6"
+              />
+              <path
+                d="M189 201l-15 10 6 15 9-4v31h35v-31l9 4 6-15-16-10-10-2q-7 15-15 0z"
+                fill="#ffbd84"
+              />
+              <path
+                d="M242 197l-13 6-7 41 10 2 4-24-3 33h36l-4-33 6 24 9-2-8-41-13-6-8 10z"
+                fill="#fdfdff"
+                stroke-width="3"
+              />
+              <path
+                d="M247 190q1-7 6-4c5 2-2 9-2 9l-9 3m9-3 8 3m-8 10v42"
+                fill="none"
+                stroke-width="2.5"
+              />
+              <rect
+                x="307"
+                y="149"
+                width="72"
+                height="159"
+                rx="4"
+                fill="#616ad6"
+              />
+              <rect
+                x="315"
+                y="164"
+                width="56"
+                height="114"
+                rx="2"
+                fill="url(#window)"
+              />
+              <path
+                d="m317 232 52-52v18l-52 52z"
+                stroke="none"
+                fill="white"
+                opacity=".65"
+              />
+              <path d="M324 221v15" stroke-width="6" />
+              <path d="M130 300h290v11H130z" fill="#858fee" />
+              <rect
+                x="128"
+                y="70"
+                width="291"
+                height="15"
+                rx="5"
+                fill="#b2c1fa"
+              />
+              <rect
+                x="204"
+                y="30"
+                width="136"
+                height="51"
+                rx="12"
+                fill="#fff"
+              />
+              <text
+                x="272"
+                y="65"
+                font-family="Arial,sans-serif"
+                font-weight="900"
+                font-size="29"
+                letter-spacing="3"
+                fill="#32387c"
+                stroke="none"
+                text-anchor="middle"
+              >
+                CODI
+              </text>
+              <path d="M110 127h333l-28-42H133z" fill="#fdfdff" />
+              <path
+                d="M110 127l23-42h31l-17 42zm74 0 12-42h32l-7 42zm74 0 2-42h32l3 42zm74 0-8-42h31l14 42zm74 0-19-42h28l28 42z"
+                fill="url(#awning)"
+                stroke="none"
+              />
+              <path d="M110 127l23-42h282l28 42" fill="none" />
+              <g fill="#fff">
+                <use href="#stripe" x="147" y="127" />
+                <use href="#stripe" x="221" y="127" />
+                <use href="#stripe" x="295" y="127" />
+                <use href="#stripe" x="369" y="127" />
+              </g>
+              <g fill="#4b50be">
+                <use href="#stripe" x="110" y="127" />
+                <use href="#stripe" x="184" y="127" />
+                <use href="#stripe" x="258" y="127" />
+                <use href="#stripe" x="332" y="127" />
+                <use href="#stripe" x="406" y="127" />
+              </g>
+              <g fill="#67c9b9">
+                <path d="M109 282Q52 244 63 224q30-2 46 58Z" />
+                <path d="M109 282q-3-68 31-70 14 24-31 70Z" />
+                <path d="M108 282q-37-93-9-94 24 11 9 94Z" fill="#9fe4c8" />
+                <path d="M107 282q-48-2-51-27 23-8 51 27Z" />
+              </g>
+              <path d="M81 276h54l-8 38H90z" fill="#ffb16e" />
+              <rect
+                x="77"
+                y="270"
+                width="62"
+                height="12"
+                rx="4"
+                fill="#ffcca0"
+              />
+              <path d="M369 247h59l12 70h-79z" fill="#8f91fc" />
+              <path d="M384 252v-10a14 14 0 0 1 28 0v10" fill="none" />
+              <path d="M381 247h47l12 70h-53z" fill="#b2c5ff" />
+              <path d="M419 269h49l9 50h-67z" fill="#ffbb83" />
+              <path d="M431 274v-10a11 11 0 0 1 22 0v10" fill="none" />
+              <path
+                d="m436 293 6 6 12-14"
+                stroke="#343878"
+                stroke-width="5"
+                fill="none"
+              />
+            </g>
+          </svg>
+          <h2>Một nơi cho mọi shop của bạn</h2>
+          <p>Quản lý đơn hàng, kho đồ và bài viết cùng CODI.</p>
+        </div>
+      </aside>
+      <section>
+        <main>
+          <div id="app"></div>
+          <p tabindex="-1" id="error" role="alert" class="error"></p>
+        </main>
+      </section>
+    </div>
+    <div class="splash" id="splash">
+      <div class="brand">
+        <img class="logo" alt="" src="../brand/icon-192.png" />CODI
+      </div>
+    </div>
+    <script type="module" src="./auth.mjs"></script>
+  </body>
+</html>

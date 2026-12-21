@@ -362,7 +362,7 @@ try {
     check('Gửi tin thử saves only telegram_chat_id', JSON.stringify(Object.keys(tgSave.settings)) === '["telegram_chat_id"]');
     check('no page errors', pageErrors.length === 0, pageErrors.join('; '));
     await page.evaluate(() => { localStorage.setItem('codi_active_workspace', 'w1'); window.__fireSignedOut(); });
-    await page.waitForSelector('dialog#dlg-login[open]');
+    await page.waitForURL('**/don-hang-staging/auth.html');
     check('SIGNED_OUT clears the shop key and shows login', (await page.evaluate(() => localStorage.getItem('codi_active_workspace'))) === null);
     await ctx.close();
   }
@@ -920,13 +920,9 @@ try {
   {
     const s = data(); s.loggedIn = false;
     const { ctx, page } = await open(s);
-    await page.waitForSelector('dialog#dlg-login[open]');
-    await page.keyboard.press('Escape');
-    check('login dialog cannot be dismissed while signed out', await page.locator('dialog#dlg-login[open]').count() === 1);
-    await page.fill('#login-email', 'mai@example.com');
-    await page.click('#login-submit');
-    await page.waitForFunction(() => /Kiểm tra email/.test(document.getElementById('login-status').textContent));
-    check('login sends magic link via signIn(email)', (await calls(page)).some((c) => c[0] === 'signIn' && c[1] === 'mai@example.com'));
+    await page.waitForURL('**/don-hang-staging/auth.html');
+    check('uses the common login page',page.url().endsWith('/auth.html'));
+    check('no link form',await page.locator('#form-login').count()===0);
     await ctx.close();
   }
 } finally {

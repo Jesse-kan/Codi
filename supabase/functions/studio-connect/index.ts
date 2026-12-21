@@ -2,9 +2,12 @@ import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import {
   account,
   authorize,
+  durable,
   exchange,
   identify,
+  needsRefresh,
   open,
+  refresh,
   seal,
   Unverified,
   verify,
@@ -40,7 +43,111 @@ function settings(channel: string) {
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
-const publicColumns = "channel,account_id,name,verified_at,expires_at";
+const publicColumns =
+  "channel,account_id,name,verified_at,expires_at,status,last_error,checked_at";
+const labels: Record<string, string> = {
+  FB: "Facebook",
+  IG: "Instagram",
+  Threads: "Threads",
+};
+const until = (seconds: number | null) =>
+  seconds === null ? null : new Date(Date.now() + seconds * 1000).toISOString();
+const live = () => `expires_at.is.null,expires_at.gt.${now()}`;
+async function alert(text: string) {
+  const bot = env("STUDIO_TELEGRAM_TOKEN"), chat = env("STUDIO_TELEGRAM_CHAT");
+  if (!bot || !chat) return false;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${bot}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chat, text }),
+      signal: AbortSignal.timeout(15000),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+type Row = {
+  workspace_id: string;
+  channel: string;
+  account_id: string;
+  name: string;
+  token_box: string;
+  expires_at: string | null;
+  status: string;
+};
+// Daily, from pg_cron: refresh Threads before it lapses, re-verify every
+// connection with Meta and tell the admin once when one stops working.
+async function upkeep() {
+  const { data, error: e } = await db.from("studio_connections").select(
+    "workspace_id,channel,account_id,name,token_box,expires_at,status",
+  );
+  if (e) throw e;
+  const out = { ok: 0, refreshed: 0, broken: 0, alerted: 0 };
+  for (const row of (data ?? []) as Row[]) {
+    const filter = {
+      workspace_id: row.workspace_id,
+      channel: row.channel,
+      account_id: row.account_id,
+    };
+    const context = [row.workspace_id, row.channel, row.account_id].join(":");
+    const patch: Record<string, unknown> = { checked_at: now() };
+    let reason = "";
+    try {
+      if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+        throw new Unverified("Quyền truy cập đã hết hạn.");
+      }
+      let token = await open(key, context, row.token_box);
+      if (needsRefresh(row.channel, row.expires_at)) {
+        const next = await refresh(token);
+        token = next.token;
+        patch.token_box = await seal(key, context, token);
+        patch.expires_at = until(next.expires_in);
+        out.refreshed++;
+      }
+      const expected = row.channel === "FB"
+        ? row.account_id
+        : account(row.channel, row.name);
+      let profile;
+      try {
+        profile = await verify(row.channel, expected, token);
+      } catch {
+        // One retry so a brief Meta outage does not flag the account.
+        await new Promise((r) => setTimeout(r, 3000));
+        profile = await verify(row.channel, expected, token);
+      }
+      if (profile.id !== row.account_id) {
+        throw new Unverified("Mã tài khoản đã thay đổi.");
+      }
+      Object.assign(patch, {
+        status: "ok",
+        last_error: null,
+        verified_at: now(),
+        name: profile.name,
+      });
+      out.ok++;
+    } catch (err) {
+      reason = err instanceof Unverified
+        ? err.message
+        : "Không mở được mã đã lưu.";
+      Object.assign(patch, { status: "broken", last_error: reason });
+      out.broken++;
+    }
+    const { error: save } = await db.from("studio_connections").update(patch)
+      .match(filter);
+    if (save) throw save;
+    if (reason && row.status !== "broken") {
+      const sent = await alert(
+        `CODI: kết nối ${labels[row.channel]} ${row.name} đã ngừng hoạt động.\n` +
+          `Lý do: ${reason}\n` +
+          "Vào CODI > Cài đặt > Mạng xã hội và bấm kết nối lại.",
+      );
+      if (sent) out.alerted++;
+    }
+  }
+  return out;
+}
 const now = () => new Date().toISOString();
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers });
@@ -52,10 +159,17 @@ Deno.serve(async (req) => {
     const bearer = req.headers.get("authorization")?.match(/^Bearer (\S+)$/i)
       ?.[1];
     if (!bearer) return error("Cần đăng nhập.", 401);
+    const input = await req.json().catch(() => null);
+    if (input?.action === "upkeep") {
+      const worker = env("STUDIO_WORKER_TOKEN");
+      if (!worker || bearer !== worker || !key) {
+        return error("Chưa xác thực.", 401);
+      }
+      return json(await upkeep());
+    }
     const { data: identity, error: authError } = await db.auth.getUser(bearer);
     if (authError || !identity.user) return error("Cần đăng nhập lại.", 401);
     const user_id = identity.user.id;
-    const input = await req.json().catch(() => null);
     if (!uuid(input?.workspace_id)) return error("Chọn lại shop.");
     const { workspace_id, channel, account_id } = input;
     const action = String(input.action).replace(/^connect:/, "");
@@ -96,28 +210,17 @@ Deno.serve(async (req) => {
       const cfg = settings(ticket.channel);
       if (!cfg) return error("Kênh chưa cấu hình xong.", 503);
       const grant = await exchange(ticket.channel, cfg, input.code);
+      const lasting = await durable(ticket.channel, cfg, grant);
       const profile = await identify(
         ticket.channel,
         ticket.target,
-        grant.access_token,
+        lasting.token,
       );
       const token_box = await seal(
         key,
         [workspace_id, ticket.channel, profile.id].join(":"),
         profile.token,
       );
-      // Deliberately short connections for staging. Never promise a long-lived grant.
-      const ttl = Math.min(
-        3600,
-        Number(
-          ticket.channel === "IG" && grant.expires_in === 0
-            ? 3600
-            : grant.expires_in ?? 3600,
-        ),
-      );
-      if (!Number.isFinite(ttl) || ttl <= 0) {
-        return error("Quyền truy cập hết hạn.");
-      }
       if (!await owner()) return forbidden();
       const { error: save } = await db.from("studio_connections").upsert({
         workspace_id,
@@ -126,7 +229,10 @@ Deno.serve(async (req) => {
         name: profile.name,
         token_box,
         verified_at: now(),
-        expires_at: new Date(Date.now() + ttl * 1000).toISOString(),
+        checked_at: now(),
+        expires_at: until(lasting.expires_in),
+        status: "ok",
+        last_error: null,
       });
       if (save) throw save;
       return json({ name: profile.name });
@@ -161,10 +267,8 @@ Deno.serve(async (req) => {
     }
     if (action === "check") {
       const { data: item, error: e } = await db.from("studio_connections")
-        .select("token_box,name,verified_at").match(filter).gt(
-          "expires_at",
-          now(),
-        ).maybeSingle();
+        .select("token_box,name,verified_at").match(filter).or(live())
+        .maybeSingle();
       if (e) throw e;
       if (!item) return error("Cần kết nối lại.");
       const token = await open(
@@ -172,16 +276,31 @@ Deno.serve(async (req) => {
         [workspace_id, channel, account_id].join(":"),
         item.token_box,
       );
-      const profile = await verify(
-        channel,
-        channel === "FB" ? account_id : account(channel, item.name),
-        token,
-      );
-      if (profile.id !== account_id) {
-        return error("Mã tài khoản đã thay đổi. Kết nối lại.");
+      let profile;
+      try {
+        profile = await verify(
+          channel,
+          channel === "FB" ? account_id : account(channel, item.name),
+          token,
+        );
+        if (profile.id !== account_id) {
+          throw new Unverified("Mã tài khoản đã thay đổi. Kết nối lại.");
+        }
+      } catch (err) {
+        if (err instanceof Unverified) {
+          await db.from("studio_connections").update({
+            status: "broken",
+            last_error: err.message,
+            checked_at: now(),
+          }).match(filter);
+        }
+        throw err;
       }
       const updated = await db.from("studio_connections").update({
         verified_at: now(),
+        checked_at: now(),
+        status: "ok",
+        last_error: null,
         name: profile.name,
       }).match(filter)
         .eq("verified_at", item.verified_at).select("account_id").maybeSingle();

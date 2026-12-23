@@ -1,6 +1,6 @@
 # Lịch đăng CODI Studio sang Google Sheets
 
-Thay cầu nối n8n cũ. Supabase gọi thẳng Apps Script 15 phút một lần (`studio-tick`), ghi vào tab `Lich_Dang`.
+Thay cầu nối n8n cũ. `studio-api` ghi vào tab `Lich_Dang` ngay khi lưu lịch, đổi giờ hoặc xác nhận đã đăng; `studio-tick` chạy mỗi phút để ghi bù khi lỗi.
 
 1. Mở Google Sheet cần dùng, chọn **Tiện ích mở rộng > Apps Script**.
 2. Xóa mã mẫu, dán toàn bộ `studio-lich-dang.gs`, bấm Lưu.

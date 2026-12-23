@@ -11,6 +11,7 @@ import {
   networkFailure, normalizeProvider, parseProviderResponse, providerFailure, providerLabel, providerRequest,
   readBodyLimited, resolveProvider, toBase64,
 } from "../_shared/studio_provider.mjs";
+import { SheetError, sendToSheet } from "../_shared/studio_sheets.mjs";
 import { WORKSPACE_ID_PATTERN, ingestScope, memberDecision, syncNote } from "../_shared/studio_scope.mjs";
 
 const env = (name: string) => Deno.env.get(name) || "";
@@ -101,17 +102,11 @@ async function signedImage(path: string | null, seconds: number) {
 }
 
 async function sheet(post: Post) {
-  const response = await fetch(env("STUDIO_SHEETS_URL"), {
-    method: "POST",
-    headers: { authorization: "Bearer " + env("STUDIO_SHEETS_TOKEN"), "content-type": "application/json" },
-    body: JSON.stringify({
-      post_id: post.workspace_id + "_" + post.id, tuyen_do: post.line, caption: post.caption,
-      anh_url: await signedImage(post.image_path, 7 * 86400), kenh: post.channels.join(", "),
-      gio_dang: localTime(post.scheduled_at), trang_thai: post.status,
-    }),
-    signal: AbortSignal.timeout(25000),
-  });
-  if (!response.ok || (await response.json()).status !== "ok") throw new Error("Google Sheets chưa xác nhận đồng bộ.");
+  await sendToSheet({
+    post_id: post.workspace_id + "_" + post.id, tuyen_do: post.line, caption: post.caption,
+    anh_url: await signedImage(post.image_path, 7 * 86400), kenh: post.channels.join(", "),
+    gio_dang: localTime(post.scheduled_at), trang_thai: post.status,
+  }, { url: env("STUDIO_SHEETS_URL"), token: env("STUDIO_SHEETS_TOKEN") });
 }
 
 async function telegram(post: Post) {
@@ -142,7 +137,8 @@ async function telegram(post: Post) {
 
 async function drain() {
   need(env("STUDIO_SHEETS_URL") && env("STUDIO_SHEETS_TOKEN"), "Chưa cấu hình cầu nối Google Sheets.", 503);
-  const jobs = env("STUDIO_TELEGRAM_TOKEN") && env("STUDIO_TELEGRAM_CHAT") ? ["sheet", "telegram"] : ["sheet"];
+  // Telegram first: a failed Sheets write pushes retry_after forward, which would hide a due post from the reminder.
+  const jobs = env("STUDIO_TELEGRAM_TOKEN") && env("STUDIO_TELEGRAM_CHAT") ? ["telegram", "sheet"] : ["sheet"];
   const outcome = { sheet: 0, telegram: 0, failed: 0 };
   for (const job of jobs) {
     const batch = data(await db.rpc("studio_claim", { shop: bridgeWorkspace(), job })) as Post[];
@@ -160,7 +156,8 @@ async function drain() {
         const ambiguous = job === "telegram" && !(error instanceof InputError);
         patch = {
           last_error: ambiguous ? "Chưa xác định Telegram đã nhận tin."
-            : error instanceof InputError && job === "telegram" ? error.message : "Đồng bộ Sheets thất bại.",
+            : error instanceof SheetError || (error instanceof InputError && job === "telegram") ? error.message
+            : "Đồng bộ Sheets thất bại.",
           retry_after: new Date(Date.now() + 120000).toISOString(),
           ...(ambiguous ? { status: "DeliveryUnknown", sheet_dirty: true } : {}),
           ...(job === "telegram" ? { sending_since: null } : {}),

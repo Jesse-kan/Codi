@@ -701,19 +701,21 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL 4: ĐỔI GIỜ ĐĂNG ==================== -->
+  <!-- ==================== MODAL 4: SỬA BÀI ĐÃ LÊN LỊCH ==================== -->
   <div id="modal-edit-time" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end justify-center">
     <div class="sheet-animate bg-white w-full max-w-[430px] rounded-t-3xl p-5 shadow-2xl space-y-4">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-extrabold text-slate-900">Đổi lịch đăng bài</h3>
+        <h3 class="text-base font-extrabold text-slate-900">Sửa bài đã lên lịch</h3>
         <button type="button" onclick="closeModal('modal-edit-time')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
+      <label class="block text-xs font-bold" for="edit-post-caption">Nội dung bài</label>
+      <textarea id="edit-post-caption" rows="7" maxlength="4000" class="w-full rounded-lg border px-3 py-2 text-sm"></textarea>
       <label class="block text-xs font-bold" for="edit-post-datetime">Ngày giờ đăng tại Việt Nam</label>
       <input type="datetime-local" id="edit-post-datetime" class="w-full rounded-lg border px-3 py-2 text-sm" />
       <button type="button" id="edit-post-save" onclick="saveEditedPostTime()" class="w-full rounded-xl bg-indigo-600 px-3 py-2 text-sm font-bold text-white">
-        Cập nhật lịch đăng
+        Lưu thay đổi
       </button>
     </div>
   </div>
@@ -1193,7 +1195,7 @@ window.CODI_CLOUD = {
           cloudHasData = Boolean(shared.state);
           const posts = shared.posts.map((post) => {
             const scheduledTime = vietnamTimeText(Date.parse(post.scheduled_at));
-            const status = { Scheduled: 'Đã lưu lịch', Sent: 'Đã nhắc', Published: 'Đã đăng', DeliveryUnknown: 'Cần kiểm tra' };
+            const status = { Scheduled: 'Đã lưu lịch', Sent: 'Đã nhắc', Published: 'Đã đăng', DeliveryUnknown: 'Cần kiểm tra', Cancelled: 'Đã hủy' };
             return { ...post, scheduledTime, time: extractTimeFromDateTime(scheduledTime),
               dayIndex: parseDayIndexFromDateTime(scheduledTime), productIds: post.product_ids,
               status: status[post.status], sheetDirty: post.sheet_dirty };
@@ -3147,7 +3149,7 @@ window.CODI_CLOUD = {
           : post.dayIndex === index;
 
         calEl.innerHTML = DAY_LABELS.map((label, idx) => {
-          const hasPosts = state.scheduled.some((post) => fallsOnDay(post, idx));
+          const hasPosts = state.scheduled.some((post) => post.status !== 'Đã hủy' && fallsOnDay(post, idx));
           const isSelected = activeScheduleDay === idx;
           return `
             <button type="button" onclick="toggleScheduleDay(${idx})" class="flex flex-col items-center justify-center py-2 rounded-xl transition ${
@@ -3166,7 +3168,7 @@ window.CODI_CLOUD = {
 
         document.getElementById('btn-show-all-days').classList.toggle('hidden', activeScheduleDay === null);
 
-        const statuses = ['Tất cả', 'Chờ đăng', 'Đã lưu lịch', 'Đã nhắc', 'Đã đăng', 'Cần kiểm tra'];
+        const statuses = ['Tất cả', 'Chờ đăng', 'Đã lưu lịch', 'Đã nhắc', 'Đã đăng', 'Cần kiểm tra', 'Đã hủy'];
         document.getElementById('schedule-status-pills').innerHTML = statuses.map((st) => {
           const active = activeScheduleStatus === st;
           const cnt = st === 'Tất cả' ? state.scheduled.length : state.scheduled.filter((x) => x.status === st).length;
@@ -3201,7 +3203,9 @@ window.CODI_CLOUD = {
             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
             : p.status === 'Cần kiểm tra'
               ? 'bg-rose-50 text-rose-700 border-rose-200'
-              : 'bg-amber-50 text-amber-700 border-amber-200';
+              : p.status === 'Đã hủy'
+                ? 'bg-slate-100 text-slate-500 border-slate-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200';
 
           const platformBadges = (p.channels || []).map((ch) => `
             <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">${escapeHtml(ch)}</span>
@@ -3229,8 +3233,11 @@ window.CODI_CLOUD = {
                 <button type="button" onclick="copyScheduledCaption('${p.id}')" class="rounded-lg border px-2 py-1 text-xs">Sao chép caption</button>
                 ${firstProd?.image || p.image_path ? `<button type="button" onclick="downloadScheduledImage('${p.id}')" class="rounded-lg border px-2 py-1 text-xs">Lưu ảnh</button>` : ''}
                 ${p.status !== 'Đã đăng' && cloudRole !== 'viewer' ? `
-                  <button type="button" onclick="openEditTimeModal('${p.id}')" class="rounded-lg border px-2 py-1 text-xs">Đổi giờ</button>
-                  <button type="button" onclick="markPostPublished('${p.id}')" class="rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">Xác nhận đã đăng</button>
+                  <button type="button" onclick="openEditTimeModal('${p.id}')" class="rounded-lg border px-2 py-1 text-xs">${p.status === 'Đã hủy' ? 'Đặt lại lịch' : 'Sửa bài'}</button>
+                  ${p.status === 'Đã hủy' ? '' : `
+                    <button type="button" onclick="cancelScheduledPost('${p.id}')" class="rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-700">Hủy bài</button>
+                    <button type="button" onclick="markPostPublished('${p.id}')" class="rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">Xác nhận đã đăng</button>
+                  `}
                 ` : ''}
               </div>
             </div>
@@ -3258,11 +3265,12 @@ window.CODI_CLOUD = {
       window.openEditTimeModal = function (postId) {
         const p = state.scheduled.find(item => item.id === postId);
         if (!p) return;
-        if (!cloud && p.status !== 'Chờ đăng') {
-          showToast('Lịch đã ghi vào Sheets. Đổi giờ trực tiếp trong Sheets hoặc chuyển sang chế độ đồng bộ.', 'error');
+        if (!cloud && p.status !== 'Chờ đăng' && p.status !== 'Đã hủy') {
+          showToast('Lịch đã ghi vào Sheets. Sửa trực tiếp trong Sheets hoặc chuyển sang chế độ đồng bộ.', 'error');
           return;
         }
         editingSchedulePostId = postId;
+        document.getElementById('edit-post-caption').value = p.caption;
         document.getElementById('edit-post-datetime').value = (p.scheduledTime || '').replace(' ', 'T');
         document.getElementById('modal-edit-time').classList.remove('hidden');
       };
@@ -3271,27 +3279,54 @@ window.CODI_CLOUD = {
         const scope = beginAction();
         if (!scope) return;
         const post = state.scheduled.find(item => item.id === editingSchedulePostId);
-        const time = futureScheduleText(document.getElementById('edit-post-datetime').value);
-        if (!post || !time) { showToast('Chọn ngày giờ tương lai theo giờ Việt Nam.', 'error'); return; }
+        if (!post) return;
+        const caption = document.getElementById('edit-post-caption').value.trim();
+        if (!caption) { showToast('Nội dung bài không được để trống.', 'error'); return; }
+        const typed = document.getElementById('edit-post-datetime').value;
+        // An unchanged time may already be past (a reminded post): then only the text is saved. A cancelled post needs a new time.
+        const retime = post.status === 'Đã hủy' || typed.replace('T', ' ') !== (post.scheduledTime || '');
+        const time = retime ? futureScheduleText(typed) : null;
+        if (retime && !time) { showToast('Chọn ngày giờ tương lai theo giờ Việt Nam.', 'error'); return; }
         const button = document.getElementById('edit-post-save');
         if (button.disabled) return;
         button.disabled = true;
         try {
           if (cloud) {
             await flushCloud();
-            await cloud.request('reschedule_post', { post_id: post.id, scheduled_time: time, revision: post.revision }, scope.ws);
-            if (scopeIsStale(scope)) { closeModal('modal-edit-time'); toastStale('Đã đổi giờ'); return; }
+            await cloud.request('edit_post', { post_id: post.id, caption, ...(time ? { scheduled_time: time } : {}), revision: post.revision }, scope.ws);
+            if (scopeIsStale(scope)) { closeModal('modal-edit-time'); toastStale('Đã lưu thay đổi của bài'); return; }
             await pullCloud();
           } else {
-            if (post.status !== 'Chờ đăng') throw new Error('Cần bật đồng bộ hoặc đổi giờ trong Sheets.');
-            Object.assign(post, { scheduledTime: time, dayIndex: parseDayIndexFromDateTime(time), time: extractTimeFromDateTime(time) });
+            if (post.status !== 'Chờ đăng' && post.status !== 'Đã hủy') throw new Error('Cần bật đồng bộ hoặc sửa trong Sheets.');
+            Object.assign(post, { caption }, time ? { status: 'Chờ đăng', scheduledTime: time, dayIndex: parseDayIndexFromDateTime(time), time: extractTimeFromDateTime(time) } : {});
             saveState();
             renderSchedule();
           }
           closeModal('modal-edit-time');
-          showToast(cloud ? 'Đã đổi giờ. Sheets sẽ đồng bộ.' : 'Đã đổi giờ trên thiết bị này.');
-        } catch (error) { showToast(cloud && scopeIsStale(scope) ? 'Chưa đổi được giờ ở shop trước: ' + error.message : error.message, 'error'); }
+          showToast(cloud ? 'Đã lưu thay đổi.' : 'Đã lưu thay đổi trên thiết bị này.');
+        } catch (error) { showToast(cloud && scopeIsStale(scope) ? 'Chưa sửa được bài ở shop trước: ' + error.message : error.message, 'error'); }
         finally { button.disabled = false; }
+      };
+
+      window.cancelScheduledPost = async function (id) {
+        const scope = beginAction();
+        if (!scope) return;
+        const post = state.scheduled.find(item => item.id === id);
+        if (!post || ['Đã đăng', 'Đã hủy'].includes(post.status)) return;
+        if (!window.confirm('Hủy bài này? App sẽ không nhắc đăng nữa. Bài vẫn nằm ở mục Đã hủy để đặt lại lịch khi cần.')) return;
+        try {
+          if (cloud) {
+            await flushCloud();
+            await cloud.request('cancel_post', { post_id: id, revision: post.revision }, scope.ws);
+            if (scopeIsStale(scope)) { toastStale('Đã hủy bài'); return; }
+            await pullCloud();
+          } else {
+            post.status = 'Đã hủy';
+            saveState();
+            renderSchedule();
+          }
+          showToast(cloud ? 'Đã hủy bài.' : 'Đã hủy bài trên thiết bị này.');
+        } catch (error) { showToast(cloud && scopeIsStale(scope) ? 'Chưa hủy được bài ở shop trước: ' + error.message : error.message, 'error'); }
       };
 
       window.markPostPublished = async function (id) {

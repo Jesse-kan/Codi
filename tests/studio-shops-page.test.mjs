@@ -599,21 +599,73 @@ test('mark_published answered after the switch does not pull shop B', async () =
   assert.ok(p.toasts().some((t) => /shop trước/.test(t)), p.toasts().join(' | '));
 });
 
-test('reschedule_post answered after the switch does not pull shop B', async () => {
-  const apiGate = { reschedule_post: gate() };
+test('edit_post answered after the switch does not pull shop B', async () => {
+  const apiGate = { edit_post: gate() };
   const p = await boot({ shops: ownerEditor, readExtra: { [A]: { posts: [postA] } }, apiGate });
   p.ctx.openEditTimeModal('post_1');
   p.document.getElementById('edit-post-datetime').value = '2099-01-02T20:00';
   const saving = p.ctx.saveEditedPostTime();
   await settle();
-  assert.deepEqual(p.apiOf('reschedule_post').map((c) => c.workspace_id), [A]);
+  assert.deepEqual(p.apiOf('edit_post').map((c) => c.workspace_id), [A]);
   assert.equal(await p.ctx.switchToShop(B), true);
   const readsBefore = p.reads().length;
-  apiGate.reschedule_post.open();
+  apiGate.edit_post.open();
   await saving;
   await settle();
   assert.equal(p.reads().length, readsBefore);
   assert.ok(p.toasts().some((t) => /shop trước/.test(t)), p.toasts().join(' | '));
+});
+
+const futurePosts = (status, extra = {}) => ({ [A]: { posts: [{ ...postA, status, ...extra }] } });
+async function openPost(p) { await p.ctx.openEditTimeModal('post_1'); return p.document; }
+
+test('editing only the text of an approved post keeps its time, even after the reminder time has passed', async () => {
+  const p = await boot({ shops: ownerEditor, readExtra: futurePosts('Sent', { scheduled_at: '2020-01-01T13:00:00Z' }) });
+  const doc = await openPost(p);
+  assert.equal(doc.getElementById('edit-post-caption').value, 'c');
+  doc.getElementById('edit-post-caption').value = '  Giá mới 250k  ';
+  await p.ctx.saveEditedPostTime();
+  const [call] = p.apiOf('edit_post');
+  assert.equal(call.caption, 'Giá mới 250k');
+  assert.equal(call.revision, 3);
+  assert.equal('scheduled_time' in call, false, 'an unchanged past time is not sent');
+});
+
+test('editing sends a changed time, and refuses an empty text or a past time', async () => {
+  const p = await boot({ shops: ownerEditor, readExtra: futurePosts('Scheduled') });
+  const doc = await openPost(p);
+  doc.getElementById('edit-post-caption').value = '   ';
+  await p.ctx.saveEditedPostTime();
+  doc.getElementById('edit-post-caption').value = 'c';
+  doc.getElementById('edit-post-datetime').value = '2020-01-02T20:00';
+  await p.ctx.saveEditedPostTime();
+  assert.equal(p.apiOf('edit_post').length, 0);
+  doc.getElementById('edit-post-datetime').value = '2099-01-02T20:00';
+  await p.ctx.saveEditedPostTime();
+  assert.equal(p.apiOf('edit_post')[0].scheduled_time, '2099-01-02 20:00');
+});
+
+test('cancel sends cancel_post once, and a cancelled post only offers a new schedule', async () => {
+  const p = await boot({ shops: ownerEditor, readExtra: futurePosts('Scheduled') });
+  await p.ctx.cancelScheduledPost('post_1');
+  assert.deepEqual(p.apiOf('cancel_post').map((c) => [c.workspace_id, c.post_id, c.revision]), [[A, 'post_1', 3]]);
+
+  const q = await boot({ shops: ownerEditor, readExtra: futurePosts('Cancelled') });
+  await q.ctx.cancelScheduledPost('post_1');
+  assert.equal(q.apiOf('cancel_post').length, 0);
+  q.ctx.setScheduleStatusFilter('Tất cả');
+  const html = q.document.getElementById('schedule-list').innerHTML;
+  assert.match(html, /Đã hủy/); assert.match(html, /Đặt lại lịch/);
+  assert.doesNotMatch(html, /Hủy bài|Xác nhận đã đăng/);
+  await openPost(q);
+  await q.ctx.saveEditedPostTime();
+  assert.equal(q.apiOf('edit_post')[0].scheduled_time, '2099-01-01 20:00', 'a restored post always sends its time');
+});
+
+test('a viewer sees no edit or cancel button', async () => {
+  const p = await boot({ shops: [{ workspace_id: A, shop_name: 'Shop Một', role: 'viewer' }], readExtra: futurePosts('Scheduled') });
+  p.ctx.setScheduleStatusFilter('Tất cả');
+  assert.doesNotMatch(p.document.getElementById('schedule-list').innerHTML, /Sửa bài|Hủy bài/);
 });
 
 test('a plain request reads the shop id when it is CALLED, not after the session lookup', async () => {

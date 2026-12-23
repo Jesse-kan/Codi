@@ -33,7 +33,7 @@ export function ingestScope(workspace, configured) {
 export function syncNote(workspace, bridgeWorkspace) {
   const bridge = typeof bridgeWorkspace === "string" ? bridgeWorkspace.trim() : "";
   if (bridge && workspace === bridge) {
-    return { synced: true, message: "Đã lưu lịch. Đang chờ đồng bộ Google Sheets." };
+    return { synced: true, message: "Đã lưu lịch. Google Sheets sẽ cập nhật sau vài giây." };
   }
   return {
     synced: false,

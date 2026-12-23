@@ -4,6 +4,7 @@ import {
   authorize,
   durable,
   exchange,
+  granted,
   identify,
   needsRefresh,
   open,
@@ -44,12 +45,17 @@ const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const publicColumns =
-  "channel,account_id,name,verified_at,expires_at,status,last_error,checked_at";
+  "channel,account_id,name,verified_at,expires_at,status,last_error,checked_at,scopes";
 const labels: Record<string, string> = {
   FB: "Facebook",
   IG: "Instagram",
   Threads: "Threads",
 };
+async function scopesOf(channel: string, token: string) {
+  const cfg = settings(channel);
+  const scopes = cfg && await granted(channel, cfg, token);
+  return scopes ? { scopes } : {};
+}
 const until = (seconds: number | null) =>
   seconds === null ? null : new Date(Date.now() + seconds * 1000).toISOString();
 const live = () => `expires_at.is.null,expires_at.gt.${now()}`;
@@ -125,6 +131,7 @@ async function upkeep() {
         last_error: null,
         verified_at: now(),
         name: profile.name,
+        ...await scopesOf(row.channel, token),
       });
       out.ok++;
     } catch (err) {
@@ -233,6 +240,7 @@ Deno.serve(async (req) => {
         expires_at: until(lasting.expires_in),
         status: "ok",
         last_error: null,
+        scopes: await granted(ticket.channel, cfg, profile.token),
       });
       if (save) throw save;
       return json({ name: profile.name });
@@ -302,6 +310,7 @@ Deno.serve(async (req) => {
         status: "ok",
         last_error: null,
         name: profile.name,
+        ...await scopesOf(channel, token),
       }).match(filter)
         .eq("verified_at", item.verified_at).select("account_id").maybeSingle();
       if (updated.error || !updated.data) {

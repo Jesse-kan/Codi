@@ -12,6 +12,8 @@ import {
   readBodyLimited, resolveProvider, toBase64,
 } from "../_shared/studio_provider.mjs";
 import { POST_CHANGES, postChange, sheetStatus } from "../_shared/studio_post_change.mjs";
+import { LATE_MS, connectionProblem, contentProblem, current, outcome, publish } from "../_shared/studio_publish.mjs";
+import { open } from "../_shared/studio_connect.mjs";
 import { SheetError, sendToSheet } from "../_shared/studio_sheets.mjs";
 import { WORKSPACE_ID_PATTERN, ingestScope, memberDecision, syncNote } from "../_shared/studio_scope.mjs";
 
@@ -81,7 +83,11 @@ type Post = {
   workspace_id: string; id: string; line: string; caption: string; channels: string[];
   image_path: string | null; scheduled_at: string; status: string; revision: number;
   destinations: { channel: string; name: string; url: string }[];
-  lease_until: string | null;
+  lease_until: string | null; auto_accounts: Record<string, string>;
+};
+type Publication = {
+  post_id: string; channel: string; account_id: string; revision: number; state: string;
+  container_id: string | null; permalink: string | null; error: string | null;
 };
 
 async function socialDirectory(workspace: string) {
@@ -110,21 +116,28 @@ async function sheet(post: Post) {
   }, { url: env("STUDIO_SHEETS_URL"), token: env("STUDIO_SHEETS_TOKEN") });
 }
 
+async function telegramCall(method: string, message: Record<string, unknown>) {
+  const response = await fetch(`https://api.telegram.org/bot${env("STUDIO_TELEGRAM_TOKEN")}/${method}`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: env("STUDIO_TELEGRAM_CHAT"), ...message }),
+    signal: AbortSignal.timeout(15000),
+  });
+  return { response, body: await response.json() };
+}
+
 async function telegram(post: Post) {
   const pages = (post.destinations || []).map(x => x.channel + " · " + x.name + " " + x.url);
-  const base = [`Đến giờ đăng · ${post.line}`, post.channels.join(", "), ...pages, post.caption].join("\n\n");
+  // With auto-posting the message says what is already up, so nobody posts the same thing twice.
+  const auto = Object.keys(post.auto_accounts || {}).length
+    ? ["Cần cậu xem lại:\n" + outcome(post, await publicationsOf(post)).lines.join("\n")] : [post.channels.join(", ")];
+  const base = [`Đến giờ đăng · ${post.line}`, ...auto, ...pages, post.caption].join("\n\n");
   const image = await signedImage(post.image_path, 3600);
   const photo = Boolean(image && base.length <= 1024);
   const suffix = image ? "\n\nẢnh: " + image : "";
   const limit = 4096 - suffix.length;
   const shortened = base.length > limit ? base.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…" : base;
-  const response = await fetch(`https://api.telegram.org/bot${env("STUDIO_TELEGRAM_TOKEN")}/${photo ? "sendPhoto" : "sendMessage"}`, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: env("STUDIO_TELEGRAM_CHAT"),
-      ...(photo ? { photo: image, caption: base } : { text: shortened + suffix }) }),
-    signal: AbortSignal.timeout(15000),
-  });
-  const body = await response.json();
+  const { response, body } = await telegramCall(photo ? "sendPhoto" : "sendMessage",
+    photo ? { photo: image, caption: base } : { text: shortened + suffix });
   if (!response.ok || body.ok !== true) {
     const code = Number.isInteger(body.error_code) ? body.error_code : response.status;
     const description = typeof body.description === "string" ? body.description : "";
@@ -133,6 +146,64 @@ async function telegram(post: Post) {
     else if (/chat not found/i.test(description)) reason = "Telegram không tìm thấy cuộc trò chuyện.";
     else if (code === 403) reason = "Telegram không cho bot gửi vào cuộc trò chuyện này.";
     throw new InputError(reason, 502);
+  }
+}
+
+async function publicationsOf(post: Post) {
+  return data(await db.from("studio_publications").select("post_id,channel,account_id,revision,state,container_id,permalink,error")
+    .eq("workspace_id", post.workspace_id).eq("post_id", post.id)) as Publication[];
+}
+
+async function publishChannel(post: Post, channel: string, account: string, rows: Publication[]) {
+  const row = rows.find((r) => r.channel === channel) || null;
+  if (row && ["published", "unknown", "failed"].includes(row.state)) return;
+  const store = async (patch: Record<string, unknown>) => {
+    data(await db.from("studio_publications").upsert({
+      workspace_id: post.workspace_id, post_id: post.id, channel, account_id: account, revision: post.revision,
+      container_id: row?.container_id ?? null, permalink: null, error: null, ...patch, updated_at: new Date().toISOString(),
+    }, { onConflict: "workspace_id,post_id,channel" }));
+  };
+  const save = async (patch: Record<string, unknown>) => {
+    // Last look before anything becomes public: this run must still own the post.
+    const mine = data(await db.from("studio_posts").select("id").eq("workspace_id", post.workspace_id).eq("id", post.id)
+      .eq("status", "Scheduled").eq("revision", post.revision).eq("lease_until", post.lease_until).maybeSingle());
+    if (!mine || Date.parse(post.lease_until as string) < Date.now() + 30000) throw new Error("Lease lost.");
+    await store(patch);
+  };
+  const fail = (error: string) => store({ state: "failed", error });
+  if (row?.state !== "publishing" && Date.now() - Date.parse(post.scheduled_at) > LATE_MS) {
+    return await fail("Đã quá giờ hẹn hơn 1 tiếng nên không tự đăng nữa.");
+  }
+  const connection = data(await db.from("studio_connections").select("token_box,status,expires_at,scopes")
+    .eq("workspace_id", post.workspace_id).eq("channel", channel).eq("account_id", account).maybeSingle());
+  const problem = connectionProblem(channel, connection) || contentProblem(channel, post.caption, post.image_path);
+  if (row?.state !== "publishing" && problem) return await fail(problem);
+  let token = "";
+  try {
+    token = await open(env("STUDIO_CONNECT_KEY"), [post.workspace_id, channel, account].join(":"), connection?.token_box);
+  } catch {
+    if (row?.state !== "publishing") return await fail("Không mở được kết nối đã lưu. Kết nối lại.");
+  }
+  const result = await publish({ channel, account, token, caption: post.caption, row, save,
+    image: post.image_path ? await signedImage(post.image_path, 3600) : "" });
+  if (result) await store(result);
+}
+
+// Posts one claimed post to its approved accounts, then writes down where it stands.
+async function publishPost(post: Post) {
+  const rows = current(post, await publicationsOf(post)) as Publication[];
+  // A channel that throws keeps its saved state; the next run continues from there.
+  await Promise.allSettled(Object.entries(post.auto_accounts).map(([channel, account]) => publishChannel(post, channel, account, rows)));
+  const result = outcome(post, await publicationsOf(post));
+  const bridged = post.workspace_id === bridgeWorkspace() && env("STUDIO_TELEGRAM_TOKEN") && env("STUDIO_TELEGRAM_CHAT");
+  let patch: Record<string, unknown> = {};
+  if (result.complete) patch = { status: "Published", sheet_dirty: true, last_error: null };
+  // The bridge shop hears the rest from the Telegram reminder. Other shops have no reminder, so the post list says it.
+  else if (!result.pending && !bridged) patch = { status: "DeliveryUnknown", sheet_dirty: true, last_error: result.lines.join(". ").slice(0, 900) };
+  const saved = data(await db.from("studio_posts").update({ ...patch, lease_until: null }).eq("workspace_id", post.workspace_id)
+    .eq("id", post.id).eq("lease_until", post.lease_until).select("id").maybeSingle());
+  if (saved && result.complete && bridged) {
+    await telegramCall("sendMessage", { text: [`Đã tự đăng · ${post.line}`, ...result.lines].join("\n") }).catch(() => {});
   }
 }
 
@@ -176,6 +247,32 @@ async function drain(only?: string[]) {
 declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void };
 function syncSoon(workspace: string) {
   if (syncNote(workspace, bridgeWorkspace()).synced) EdgeRuntime.waitUntil(drain(["sheet"]).catch(() => {}));
+}
+
+const autoColumns = "channel,account_id,name,status,expires_at,scopes";
+// The accounts of this shop that CODI may post to, and why not when it may not. No token leaves the server.
+async function autoAccounts(workspace: string) {
+  const items = data(await db.from("studio_connections").select(autoColumns).eq("workspace_id", workspace).order("name")) || [];
+  return items.map((item) => ({ channel: item.channel, account_id: item.account_id, name: item.name, problem: connectionProblem(item.channel, item) }));
+}
+
+// Auto-posting is public and cannot be undone, so only the owner may turn it on or change a post that has it on.
+async function autoInput(value: unknown, role: string, workspace: string, post: { channels: string[]; caption: string; image: string | null }) {
+  if (value === undefined || value === null) return {};
+  need(typeof value === "object" && !Array.isArray(value), "Lựa chọn tự đăng không hợp lệ.");
+  const chosen = Object.entries(value as Record<string, unknown>);
+  if (!chosen.length) return {};
+  need(role === "owner", "Chỉ chủ shop được bật tự đăng.", 403);
+  const accounts = await autoAccounts(workspace);
+  for (const [channel, id] of chosen) {
+    need(post.channels.includes(channel), "Kênh tự đăng phải nằm trong các kênh của bài.");
+    const account = accounts.find((item) => item.channel === channel && item.account_id === id);
+    const problem = account ? account.problem : "Tài khoản tự đăng không còn kết nối. Tải lại rồi chọn lại.";
+    need(!problem, String(problem));
+    const content = contentProblem(channel, post.caption, post.image);
+    need(!content, String(content));
+  }
+  return Object.fromEntries(chosen) as Record<string, string>;
 }
 
 async function writer(req: Request, workspace: string) {
@@ -319,7 +416,10 @@ Deno.serve(async (req) => {
     const auth = req.headers.get("authorization");
     if (body.action === "tick") {
       need(env("STUDIO_WORKER_TOKEN") && auth === "Bearer " + env("STUDIO_WORKER_TOKEN"), "Chưa xác thực.", 401);
-      return reply({ status: "ok", ...await drain() });
+      // Claimed first so the Sheets write below cannot take a due post, and run on its own so Sheets trouble cannot stop it.
+      const due = ((await db.rpc("studio_publish_claim")).data || []) as Post[];
+      if (due.length) EdgeRuntime.waitUntil(Promise.allSettled(due.map(publishPost)));
+      return reply({ status: "ok", publishing: due.length, ...await drain() });
     }
     const workspace = body.workspace_id;
     need(typeof workspace === "string" && WORKSPACE_ID_PATTERN.test(workspace), "Workspace không hợp lệ.");
@@ -350,16 +450,22 @@ Deno.serve(async (req) => {
 
     const role = await writer(req, workspace);
     if (body.action === "read") {
-      const [w, posts, inbox] = await Promise.all([
+      const [w, posts, inbox, results, accounts] = await Promise.all([
         db.from("studio_workspaces").select("state,revision").eq("id", workspace).single(),
-        db.from("studio_posts").select("id,line,caption,channels,destinations,product_ids,image_path,scheduled_at,status,revision,sheet_dirty,last_error")
+        db.from("studio_posts").select("id,line,caption,channels,destinations,product_ids,image_path,scheduled_at,status,revision,sheet_dirty,last_error,auto_accounts")
           .eq("workspace_id", workspace).order("scheduled_at").limit(500),
         db.from("studio_inbox").select("draft").eq("workspace_id", workspace).is("imported_at", null).order("created_at").limit(20),
+        db.from("studio_publications").select("post_id,channel,revision,state,permalink,error").eq("workspace_id", workspace)
+          .order("updated_at", { ascending: false }).limit(1000),
+        role === "owner" ? autoAccounts(workspace) : [],
       ]);
+      const published = data(results) || [];
       // ai_ready only says whether each secret is set. Never put a key value in this response.
       return reply({ ...data(w), role, social_ready: true, ai_provider: await shopProvider(workspace), ai_ready: aiReadiness(env),
         sync_enabled: syncNote(workspace, bridgeWorkspace()).synced,
-        posts: data(posts) || [], inbox: (data(inbox) || []).map(row => row.draft) });
+        auto_accounts: accounts,
+        posts: (data(posts) || []).map((post) => ({ ...post, publications: current(post, published.filter((r) => r.post_id === post.id)) })),
+        inbox: (data(inbox) || []).map(row => row.draft) });
     }
     const refusal = writeRefusal(role, String(body.action));
     need(!refusal, refusal as string, 403);
@@ -399,10 +505,11 @@ Deno.serve(async (req) => {
       need(Array.isArray(body.channels) && body.channels.length && body.channels.every((c: string) => channels.includes(c)), "Chọn kênh đăng hợp lệ.");
       const directory = await socialDirectory(workspace);
       const destinations = socialInput(() => targets(directory, body.channels, body.target_urls));
+      const caption = text(body.caption, 4000), image = imagePath(body.image_path, workspace);
       data(await db.from("studio_posts").upsert({
-        destinations,
-        workspace_id: workspace, id, line: text(body.tuyen_do, 120), caption: text(body.caption, 4000),
-        channels: [...new Set(body.channels)], image_path: imagePath(body.image_path, workspace), scheduled_at: future(body.scheduled_time),
+        destinations, auto_accounts: await autoInput(body.auto_accounts, role, workspace, { channels: body.channels, caption, image }),
+        workspace_id: workspace, id, line: text(body.tuyen_do, 120), caption,
+        channels: [...new Set(body.channels)], image_path: image, scheduled_at: future(body.scheduled_time),
         product_ids: Array.isArray(body.product_ids) ? body.product_ids.slice(0, 20).map(postId) : [],
       }, { onConflict: "workspace_id,id", ignoreDuplicates: true }));
       // Only the configured shop has the Sheets/Telegram bridge. For any other shop say so instead of promising a sync.
@@ -414,12 +521,24 @@ Deno.serve(async (req) => {
     need(POST_CHANGES.includes(body.action), "Tác vụ không hợp lệ.");
     need(Number.isInteger(body.revision), "Hãy tải lại lịch trước khi sửa.");
     const edit = body.action === "edit_post";
+    const caption = edit ? text(body.caption, 4000) : undefined;
     const { patch, refuse } = postChange(body.action, {
-      caption: edit ? text(body.caption, 4000) : undefined,
+      caption,
       scheduledAt: body.action === "reschedule_post" || (edit && body.scheduled_time !== undefined) ? future(body.scheduled_time) : undefined,
     });
+    const auto: Record<string, unknown> = {};
+    if (edit || body.action === "reschedule_post") {
+      const before = data(await db.from("studio_posts").select("channels,caption,image_path,auto_accounts")
+        .eq("workspace_id", workspace).eq("id", id).maybeSingle());
+      need(before, "Không tìm thấy bài.", 404);
+      need(role === "owner" || !Object.keys(before.auto_accounts).length, "Bài này đang bật tự đăng nên chỉ chủ shop được sửa.", 403);
+      if (edit && body.image_path) auto.image_path = imagePath(body.image_path, workspace);
+      auto.auto_accounts = await autoInput(edit && body.auto_accounts !== undefined ? body.auto_accounts : before.auto_accounts, role, workspace, {
+        channels: before.channels, caption: caption ?? before.caption, image: (auto.image_path ?? before.image_path) as string | null,
+      });
+    }
     const updated = data(await db.from("studio_posts").update({
-      ...patch, sheet_dirty: true, revision: body.revision + 1, retry_after: new Date().toISOString(), last_error: null,
+      ...patch, ...auto, sheet_dirty: true, revision: body.revision + 1, retry_after: new Date().toISOString(), last_error: null,
     }).eq("workspace_id", workspace).eq("id", id).eq("revision", body.revision).is("lease_until", null)
       .is("sending_since", null).not("status", "in", `(${refuse.join(",")})`).select("id").maybeSingle());
     need(updated, "Bài đang đồng bộ, đã đăng, đã hủy hoặc vừa đổi trên thiết bị khác. Tải lại rồi thử lại.", 409);

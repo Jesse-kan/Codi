@@ -73,3 +73,6 @@ export function suggest(enabled, proposed) {
   const matching = allowed.filter(ch => proposed.includes(ch));
   return matching.length ? matching : allowed;
 }
+
+// The Meta permission each channel needs before CODI may post by itself.
+export const publishScope = { FB:'pages_manage_posts', IG:'instagram_content_publish', Threads:'threads_content_publish' };

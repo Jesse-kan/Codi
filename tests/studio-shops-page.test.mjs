@@ -100,7 +100,7 @@ async function boot({ shops, stored, listFails = false, listError = null, confir
       const name = list.find((s) => s.workspace_id === ws)?.shop_name || 'Shop';
       const extra = readExtra[ws] || {};
       return { ok: true, status: 200, json: async () => ({
-        revision: revision++, social_ready: true, role: roleOf(ws), ai_provider: 'gemini', ai_ready: { gemini: true, claude: false },
+        revision: revision++, social_ready: true, auto_accounts: extra.auto || [], role: roleOf(ws), ai_provider: 'gemini', ai_ready: { gemini: true, claude: false },
         state: extra.state === null ? null : { settings: { shopName: name }, drafts: [], products: [], ...(extra.state || {}) }, posts: extra.posts || [], inbox: [] }) };
     }
     if (body.action === 'save') {
@@ -864,4 +864,61 @@ test('a second destination selected while saving is sent on the next save',async
   await p.advance(500);
   assert.deepEqual(p.saves().map(call=>call.state.drafts[0].targetUrls),
     [[socialLinks[0].url],socialLinks.map(x=>x.url)]);
+});
+
+// ---------------------------------------------------------------- auto-posting
+const autoAccounts = [{ channel: 'IG', account_id: '9', name: '@shop', problem: null }, { channel: 'Threads', account_id: '8', name: '@shop', problem: 'Chưa cấp quyền' }];
+const autoShop = (extra = {}) => ({ [A]: { auto: autoAccounts, state: { drafts: [draftA] }, ...extra } });
+const editBox = (p, channel = 'IG') => p.document.querySelector(`#edit-post-auto [data-auto-channel="${channel}"]`);
+
+test('auto-posting is off unless ticked, and Instagram cannot be ticked without a picture', async () => {
+  const p = await boot({ shops: ownerEditor, readExtra: autoShop(), apiReply: { approve_post: OK_APPROVE } });
+  p.ctx.switchTab('drafts');
+  const box = p.document.querySelector('#drafts-list [data-auto-channel="IG"]');
+  assert.ok(box.hasAttribute('disabled')); assert.equal(box.hasAttribute('checked'), false);
+  await p.ctx.approveDraft('d_1');
+  assert.equal('auto_accounts' in p.apiOf('approve_post')[0], false);
+  assert.equal(p.calls.confirms.length, 0);
+});
+test('a ticked account is confirmed by name, then sent with a JPG picture', async () => {
+  const withPicture = { state: { drafts: [{ ...draftA, productIds: ['p_1'] }], products: [{ ...productA, imagePath: A + '/pic.png' }] } };
+  for (const agreed of [false, true]) {
+    const p = await boot({ shops: ownerEditor, readExtra: autoShop(withPicture), apiReply: { approve_post: OK_APPROVE }, confirmAnswer: agreed });
+    p.ctx.studioCloud.socialJpeg = async (path) => path.replace('.png', '.jpg');
+    p.ctx.switchTab('drafts');
+    const box = p.document.querySelector('#drafts-list [data-auto-channel="IG"]');
+    assert.equal(box.hasAttribute('disabled'), false);
+    box.checked = true;
+    await p.ctx.approveDraft('d_1');
+    assert.match(p.calls.confirms[0], /tự đăng công khai.*Instagram @shop/);
+    const [call] = p.apiOf('approve_post');
+    if (!agreed) { assert.equal(call, undefined); continue; }
+    assert.deepEqual({ ...call.auto_accounts }, { IG: '9' });
+    assert.equal(call.image_path, A + '/pic.jpg');
+  }
+});
+test('editing can turn auto-posting off, and a posted channel is never offered again', async () => {
+  const posts = [{ ...postA, image_path: A + '/pic.jpg', auto_accounts: { IG: '9' } }];
+  const p = await boot({ shops: ownerEditor, readExtra: autoShop({ posts }) });
+  await openPost(p);
+  assert.ok(editBox(p).hasAttribute('checked'));
+  editBox(p).checked = false;
+  await p.ctx.saveEditedPostTime();
+  assert.deepEqual({ ...p.apiOf('edit_post')[0].auto_accounts }, {});
+
+  const q = await boot({ shops: ownerEditor, readExtra: autoShop({ posts: [{ ...posts[0], status: 'Sent', channels: ['IG', 'Threads'],
+    publications: [{ channel: 'IG', state: 'published', permalink: 'javascript:alert(1)' }, { channel: 'Threads', state: 'failed', error: HOSTILE }] }] }) });
+  q.ctx.setScheduleStatusFilter('Tất cả');
+  const html = q.document.getElementById('schedule-list').innerHTML;
+  assert.match(html, /Instagram: đã đăng/); assert.match(html, /Threads: chưa đăng được/);
+  assert.doesNotMatch(html, /javascript:|<img src=x/);
+  await openPost(q);
+  assert.ok(editBox(q).hasAttribute('disabled'));
+});
+test('an editor is not offered auto-posting', async () => {
+  const p = await boot({ shops: [{ workspace_id: A, shop_name: 'Shop', role: 'editor' }], readExtra: autoShop({ posts: [postA] }) });
+  p.ctx.switchTab('drafts');
+  assert.equal(p.document.querySelector('[data-auto-channel]'), null);
+  await openPost(p);
+  assert.equal(p.document.querySelector('[data-auto-channel]'), null);
 });

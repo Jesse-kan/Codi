@@ -714,6 +714,7 @@
       <textarea id="edit-post-caption" rows="7" maxlength="4000" class="w-full rounded-lg border px-3 py-2 text-sm"></textarea>
       <label class="block text-xs font-bold" for="edit-post-datetime">Ngày giờ đăng tại Việt Nam</label>
       <input type="datetime-local" id="edit-post-datetime" class="w-full rounded-lg border px-3 py-2 text-sm" />
+      <div id="edit-post-auto"></div>
       <button type="button" id="edit-post-save" onclick="saveEditedPostTime()" class="w-full rounded-xl bg-indigo-600 px-3 py-2 text-sm font-bold text-white">
         Lưu thay đổi
       </button>
@@ -857,6 +858,25 @@ window.CODI_CLOUD = {
     return { imagePath: path, image: await signedImage(path) };
   }
 
+  // Instagram only takes JPEG between 4:5 and 1.91:1. White padding keeps the whole product in the picture.
+  async function socialJpeg(path) {
+    const response = await fetch(await signedImage(path));
+    if (!response.ok) throw new Error("Ảnh chưa tải được để chuẩn bị tự đăng. Thử lại.");
+    const source = await createImageBitmap(await response.blob());
+    const scale = Math.min(1, 1440 / Math.max(source.width, source.height));
+    const w = Math.round(source.width * scale), h = Math.round(source.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(w, Math.ceil(h * 0.8));
+    canvas.height = Math.max(h, Math.ceil(w / 1.91));
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(source, Math.round((canvas.width - w) / 2), Math.round((canvas.height - h) / 2), w, h);
+    const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.9));
+    if (!blob) throw new Error("Trình duyệt không chuyển được ảnh sang JPG.");
+    return (await uploadImage(blob)).imagePath;
+  }
+
   // Postgres RPC errors arrive as short codes (see supabase/migrations/20261216000100_studio_members_access.sql).
   const accessErrors = {
     NOT_AUTHENTICATED: "Cần đăng nhập Codi Studio.",
@@ -904,6 +924,7 @@ window.CODI_CLOUD = {
     request,
     signedImage,
     uploadImage,
+    socialJpeg,
     issueInvite: (ws, recipient, role) => rpc('issue_codi_invite', {ws,recipient,member_role:role}),
     cancelInvite: (ws, recipient) => rpc('cancel_codi_invite', {ws,recipient}),
     async setPassword(password) {
@@ -1132,6 +1153,11 @@ window.CODI_CLOUD = {
         showToast(done + ' ở shop trước, bạn đã chuyển sang shop khác. Mở lại shop đó để xem kết quả.', 'error');
       }
       let tempUploadedFile = null;
+      let autoAccounts = []; // connected accounts CODI may post to, only sent to the owner
+      const autoChoice = new Map(); // draft id -> {channel: account_id}. Never saved: auto-posting is off until ticked here.
+      function confirmAuto(names, time) {
+        return window.confirm('Đến ' + time + ', CODI sẽ tự đăng công khai bài này lên: ' + names.join(', ') + '. Đồng ý?');
+      }
 
       function syncStatus(message) {
         const indicator = document.getElementById('studio-sync-status');
@@ -1190,6 +1216,7 @@ window.CODI_CLOUD = {
           cloudRevision = shared.revision;
           cloudRole = shared.role;
           socialReady = shared.social_ready === true;
+          autoAccounts = Array.isArray(shared.auto_accounts) ? shared.auto_accounts : [];
           aiShopProvider = shared.ai_provider === 'claude' ? 'claude' : 'gemini';
           aiReady = { gemini: Boolean(shared.ai_ready?.gemini), claude: Boolean(shared.ai_ready?.claude) };
           cloudHasData = Boolean(shared.state);
@@ -2893,6 +2920,8 @@ window.CODI_CLOUD = {
               </div>
 
               ${window.social?.picker(d, state.settings.socialLinks, cloudRole === 'viewer') || ''}
+              ${cloudRole === 'owner' && window.social?.autoPicker?.(d.id, d.channels, autoAccounts, autoChoice.get(d.id),
+                Boolean(state.products.find((x) => x.id === d.productIds?.[0])?.imagePath)) || ''}
               <!-- Editable Schedule Time -->
               <div class="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100">
                 <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
@@ -3071,11 +3100,13 @@ window.CODI_CLOUD = {
         }
         const firstProd = state.products.find((x) => x.id === (d.productIds && d.productIds[0]));
         const hasWebhook = Boolean(cloud || state.settings.webhookUrl?.trim());
+        const auto = window.social.autoChosen(document.querySelector(`[data-auto-post="${draftId}"]`));
         let result = null;
 
         if (hasWebhook) {
           const btn = document.getElementById('btn-approve-' + draftId);
           if (btn?.disabled) return;
+          if (auto.names.length && !confirmAuto(auto.names, scheduledTime)) return;
           if (btn) {
             btn.disabled = true;
             btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Đang lưu lịch...`;
@@ -3084,6 +3115,8 @@ window.CODI_CLOUD = {
 
           try {
             if (cloud) await flushCloud();
+            const picture = firstProd?.imagePath || null;
+            const image_path = picture && auto.names.length ? await cloud.socialJpeg(picture) : picture;
             // Sent to the shop the draft belongs to, even if a switch resumed while the save above was running.
             result = await callN8nWebhook({
               action: 'approve_post',
@@ -3091,7 +3124,8 @@ window.CODI_CLOUD = {
               tuyen_do: d.line,
               caption: d.caption,
               anh_url: firstProd?.image?.startsWith('https://') && !cloud ? firstProd.image : '',
-              image_path: firstProd?.imagePath || null,
+              image_path,
+              ...(auto.names.length ? { auto_accounts: auto.accounts } : {}),
               product_ids: d.productIds,
               channels,
               target_urls: destinations.map(x => x.url),
@@ -3131,8 +3165,9 @@ window.CODI_CLOUD = {
         if (cloud) {
           try { await flushCloud(); if (!scopeIsStale(scope)) await pullCloud(); }
           catch (error) { syncStatus(error.message); }
+          autoChoice.delete(draftId);
           // Shops that are not wired to Google Sheets / Telegram answer synced:false with the plain-words reason.
-          showToast(result && result.synced === false && typeof result.message === 'string' && result.message
+          showToast(auto.names.length ? 'Đã lưu lịch. Đến giờ CODI tự đăng lên ' + auto.names.join(', ') + '.' : result && result.synced === false && typeof result.message === 'string' && result.message
             ? result.message
             : 'Đã lưu lịch. Kiểm tra trạng thái đồng bộ trong Lịch đăng.');
           return;
@@ -3222,6 +3257,7 @@ window.CODI_CLOUD = {
               </div>
 
               ${window.social?.scheduleLinks(p.destinations) || ''}
+              ${window.social?.autoResults?.(p) || ''}
               <div class="flex gap-2.5">
                 ${firstProd ? `<img src="${escapeHtml(safeImageSrc(firstProd.image))}" alt="Thumb" class="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0" />` : ''}
                 <p class="text-xs text-slate-600 line-clamp-3 leading-relaxed">${escapeHtml(p.caption)}</p>
@@ -3272,6 +3308,12 @@ window.CODI_CLOUD = {
         editingSchedulePostId = postId;
         document.getElementById('edit-post-caption').value = p.caption;
         document.getElementById('edit-post-datetime').value = (p.scheduledTime || '').replace(' ', 'T');
+        document.getElementById('edit-post-auto').innerHTML = cloud && cloudRole === 'owner' &&
+          window.social?.autoPicker?.(p.id, p.channels, autoAccounts.map((x) => {
+            const state = p.publications?.find((r) => r.channel === x.channel)?.state;
+            return state === 'published' ? { ...x, problem: 'Đã đăng, không đăng lại.' }
+              : state === 'unknown' ? { ...x, problem: 'Chưa rõ đã lên hay chưa nên không tự đăng lại.' } : x;
+          }), p.auto_accounts, Boolean(p.image_path)) || '';
         document.getElementById('modal-edit-time').classList.remove('hidden');
       };
 
@@ -3289,11 +3331,19 @@ window.CODI_CLOUD = {
         if (retime && !time) { showToast('Chọn ngày giờ tương lai theo giờ Việt Nam.', 'error'); return; }
         const button = document.getElementById('edit-post-save');
         if (button.disabled) return;
+        const auto = window.social.autoChosen(document.getElementById('edit-post-auto'));
+        const wasAuto = Object.keys(post.auto_accounts || {}).length > 0;
+        const willPost = auto.names.length > 0 && Boolean(time || post.status === 'Đã lưu lịch');
+        if (auto.names.length && !wasAuto && !willPost) { showToast('Chọn giờ mới để CODI tự đăng.', 'error'); return; }
+        if (willPost && !confirmAuto(auto.names, time || post.scheduledTime)) return;
         button.disabled = true;
         try {
           if (cloud) {
             await flushCloud();
-            await cloud.request('edit_post', { post_id: post.id, caption, ...(time ? { scheduled_time: time } : {}), revision: post.revision }, scope.ws);
+            const image_path = auto.names.length && post.image_path && !(wasAuto && post.image_path.endsWith('.jpg'))
+              ? await cloud.socialJpeg(post.image_path) : null;
+            await cloud.request('edit_post', { post_id: post.id, caption, ...(time ? { scheduled_time: time } : {}),
+              ...(auto.names.length || wasAuto && cloudRole === 'owner' ? { auto_accounts: auto.accounts } : {}), ...(image_path ? { image_path } : {}), revision: post.revision }, scope.ws);
             if (scopeIsStale(scope)) { closeModal('modal-edit-time'); toastStale('Đã lưu thay đổi của bài'); return; }
             await pullCloud();
           } else {
@@ -3303,7 +3353,7 @@ window.CODI_CLOUD = {
             renderSchedule();
           }
           closeModal('modal-edit-time');
-          showToast(cloud ? 'Đã lưu thay đổi.' : 'Đã lưu thay đổi trên thiết bị này.');
+          showToast(cloud ? 'Đã lưu thay đổi.' + (willPost ? ' Đến giờ CODI tự đăng lên ' + auto.names.join(', ') + '.' : wasAuto && !auto.names.length ? ' Bài này không còn tự đăng.' : '') : 'Đã lưu thay đổi trên thiết bị này.');
         } catch (error) { showToast(cloud && scopeIsStale(scope) ? 'Chưa sửa được bài ở shop trước: ' + error.message : error.message, 'error'); }
         finally { button.disabled = false; }
       };
@@ -3599,9 +3649,15 @@ window.CODI_CLOUD = {
           if (id) { window.selectDestination(id, '', false); renderDrafts(); }
         });
         document.getElementById('drafts-list').addEventListener('change', event => {
-          const {draft, targetUrl} = event.target.dataset;
+          const {draft, targetUrl, autoChannel} = event.target.dataset;
+          if (autoChannel) {
+            const box = event.target.closest('[data-auto-post]');
+            autoChoice.set(box.dataset.autoPost, window.social.autoChosen(box, event.target).accounts);
+          }
           if (draft && targetUrl) window.selectDestination(draft, targetUrl, event.target.checked);
         });
+        document.getElementById('edit-post-auto').addEventListener('change', event =>
+          window.social.autoChosen(document.getElementById('edit-post-auto'), event.target));
         document.getElementById('javis-draft-file').addEventListener('change', importJavisDrafts);
         updateNavBadge();
         updateN8nStatusPill();

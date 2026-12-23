@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  authorize,
   durable,
+  granted,
   needsRefresh,
   refresh,
   Unverified,
@@ -72,4 +74,11 @@ test("refresh returns the new lifetime", async () => {
   const out = await refresh("long", api({ access_token: "newer", expires_in: 5184000 }));
   assert.deepEqual(out, { token: "newer", expires_in: 5184000 });
   await assert.rejects(refresh("long", api({ error: {} })), Unverified);
+});
+test("granted returns the real permissions, or null when Meta does not say", async () => {
+  const url = authorize("Threads", settings, "s");
+  assert.match(url, /scope=threads_basic%2Cthreads_content_publish/);
+  assert.deepEqual(await granted("FB", settings, "t", api({ data: { is_valid: true, scopes: ["pages_manage_posts", 5] } })), ["pages_manage_posts"]);
+  assert.equal(await granted("FB", settings, "t", api({ data: { is_valid: false, scopes: ["x"] } })), null);
+  assert.equal(await granted("FB", settings, "t", async () => { throw new Error("down"); }), null);
 });

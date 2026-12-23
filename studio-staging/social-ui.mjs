@@ -29,7 +29,43 @@ export function picker(draft, directory, readonly) {
     <label class="social-link"><input type="checkbox" ${readonly ? 'disabled' : ''}
       data-draft="${escape(draft.id)}" data-target-url="${escape(x.url)}"
       ${draft.targetUrls?.includes(x.url) ? 'checked' : ''}>${identity(x)}</label>`).join('')}
-    <small>Chọn một hoặc nhiều trang. CODI lưu lịch để bạn đăng thủ công.</small></fieldset>`;
+    <small>Chọn một hoặc nhiều trang. CODI lưu lịch để bạn đăng thủ công, trừ kênh bật tự đăng.</small></fieldset>`;
+}
+
+// Which connected accounts CODI posts to by itself. `chosen` is {channel: account_id}.
+export function autoPicker(id, channels, accounts, chosen = {}, hasImage = false) {
+  const items = (accounts || []).filter(x => channels.includes(x.channel));
+  if (!items.length) return '';
+  return `<fieldset class="social-list" data-auto-post="${escape(id)}"><legend>Tự đăng khi đến giờ</legend>${items.map(x => {
+    const problem = x.problem || (x.channel === 'IG' && !hasImage ? 'Instagram cần có ảnh mới tự đăng được.' : '');
+    return `<label class="social-link"><input type="checkbox" ${problem ? 'disabled' : ''}
+      data-auto-channel="${escape(x.channel)}" data-auto-account="${escape(x.account_id)}" data-auto-name="${escape(labels[x.channel] + ' ' + x.name)}"
+      ${!problem && chosen[x.channel] === x.account_id ? 'checked' : ''}><span class="social-text"><b>${escape(x.name)}</b><small>${escape(problem || labels[x.channel])}</small></span></label>`;
+  }).join('')}<small>Kênh không chọn thì bạn tự đăng khi đến giờ.</small></fieldset>`;
+}
+
+// One account per channel: ticking one unticks the other. Returns {channel: account_id} and the names for the confirmation.
+export function autoChosen(fieldset, ticked) {
+  const boxes = [...(fieldset?.querySelectorAll('[data-auto-channel]') || [])];
+  if (ticked?.checked) for (const box of boxes)
+    if (box !== ticked && box.dataset.autoChannel === ticked.dataset.autoChannel) box.checked = false;
+  const on = boxes.filter(box => box.checked && !box.disabled);
+  return {accounts: Object.fromEntries(on.map(box => [box.dataset.autoChannel, box.dataset.autoAccount])),
+    names: on.map(box => box.dataset.autoName)};
+}
+
+export function autoResults(post) {
+  const auto = Object.keys(post.auto_accounts || {});
+  const rows = post.publications || [];
+  if (!auto.length && !rows.length) return '';
+  const words = {published:'đã đăng', failed:'chưa đăng được', unknown:'chưa rõ đã lên hay chưa, mở trang kiểm tra trước khi đăng lại',
+    container:'đang đăng', publishing:'đang đăng'};
+  return `<div class="social-list">${[...new Set([...auto, ...rows.map(x => x.channel)])].map(channel => {
+    const row = rows.find(x => x.channel === channel);
+    const url = /^https:\/\//.test(row?.permalink || '') ? ` <a href="${escape(row.permalink)}" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-700 underline">Xem bài</a>` : '';
+    return `<p class="text-xs">${labels[channel]}: ${row ? words[row.state] : post.status === 'Đã lưu lịch' ? 'sẽ tự đăng khi đến giờ' : 'không tự đăng'}${
+      row?.state === 'failed' && row.error ? '. ' + escape(row.error) : ''}${url}</p>`;
+  }).join('')}</div>`;
 }
 
 export function manager(doc, persist) {

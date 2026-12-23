@@ -1,4 +1,4 @@
-import { labels } from "./social.mjs";
+import { labels, publishScope } from "./social.mjs";
 let returned;
 try {
   const raw = sessionStorage.getItem("codi.connect.return");
@@ -60,6 +60,13 @@ export function connections(doc, call, canLeave) {
               new Date(item.expires_at).toLocaleDateString("vi-VN")
             : "");
       row.append(title, status);
+      if (!broken) {
+        const posting = doc.createElement("p");
+        posting.textContent = item.scopes?.includes(publishScope[item.channel])
+          ? "Có quyền tự đăng bài."
+          : "Chưa có quyền tự đăng bài. Kết nối lại để cấp quyền.";
+        row.append(posting);
+      }
       const ws = shop;
       for (
         const [action, label] of [["check", "Kiểm tra lại"], [
@@ -126,7 +133,7 @@ export function connections(doc, call, canLeave) {
         }
         note = action === "disconnect"
           ? "Đã ngắt kết nối tại CODI."
-          : "Đã xác thực " + response.name + ". Chưa thử đăng bài.";
+          : "Đã xác thực " + response.name + ".";
       }
       const data = await call("list", {}, ws);
       if (tag !== version) return;

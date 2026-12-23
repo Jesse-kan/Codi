@@ -15,7 +15,7 @@ const providers = {
     "https://www.threads.com/oauth/authorize",
     "https://graph.threads.net/oauth/access_token",
     "https://graph.threads.net/v1.0",
-    "threads_basic",
+    "threads_basic,threads_content_publish",
   ],
 };
 export function account(channel, value) {
@@ -159,6 +159,24 @@ export async function verify(channel, expected, token, send = fetch) {
     name: channel === "FB" ? profile.name : "@" + profile.username,
     token,
   };
+}
+// The permissions Meta granted to this token, or null when Meta does not answer.
+// Meta documents debug_token as GET with both tokens in the query. The URL is never logged.
+export async function granted(channel, settings, token, send = fetch) {
+  const app = settings.id + "|" + settings.secret;
+  const u = new URL(providers[channel][2] + "/debug_token");
+  u.search = new URLSearchParams({
+    input_token: token,
+    access_token: channel === "Threads" ? "TH|" + app : app,
+  }).toString();
+  try {
+    const { data } = await query(send, u.href, {});
+    return data?.is_valid === true && Array.isArray(data.scopes)
+      ? data.scopes.filter((s) => typeof s === "string")
+      : null;
+  } catch {
+    return null;
+  }
 }
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (s) => new TextEncoder().encode(s);

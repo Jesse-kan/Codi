@@ -11,6 +11,7 @@ import {
   networkFailure, normalizeProvider, parseProviderResponse, providerFailure, providerLabel, providerRequest,
   readBodyLimited, resolveProvider, toBase64,
 } from "../_shared/studio_provider.mjs";
+import { POST_CHANGES, postChange, sheetStatus } from "../_shared/studio_post_change.mjs";
 import { SheetError, sendToSheet } from "../_shared/studio_sheets.mjs";
 import { WORKSPACE_ID_PATTERN, ingestScope, memberDecision, syncNote } from "../_shared/studio_scope.mjs";
 
@@ -105,7 +106,7 @@ async function sheet(post: Post) {
   await sendToSheet({
     post_id: post.workspace_id + "_" + post.id, tuyen_do: post.line, caption: post.caption,
     anh_url: await signedImage(post.image_path, 7 * 86400), kenh: post.channels.join(", "),
-    gio_dang: localTime(post.scheduled_at), trang_thai: post.status,
+    gio_dang: localTime(post.scheduled_at), trang_thai: sheetStatus(post.status),
   }, { url: env("STUDIO_SHEETS_URL"), token: env("STUDIO_SHEETS_TOKEN") });
 }
 
@@ -410,15 +411,18 @@ Deno.serve(async (req) => {
       return reply({ status: "ok", message: note.message, synced: note.synced });
     }
 
-    need(body.action === "reschedule_post" || body.action === "mark_published", "Tác vụ không hợp lệ.");
+    need(POST_CHANGES.includes(body.action), "Tác vụ không hợp lệ.");
     need(Number.isInteger(body.revision), "Hãy tải lại lịch trước khi sửa.");
-    const reschedule = body.action === "reschedule_post";
-    const patch = reschedule ? { scheduled_at: future(body.scheduled_time), status: "Scheduled" } : { status: "Published" };
+    const edit = body.action === "edit_post";
+    const { patch, refuse } = postChange(body.action, {
+      caption: edit ? text(body.caption, 4000) : undefined,
+      scheduledAt: body.action === "reschedule_post" || (edit && body.scheduled_time !== undefined) ? future(body.scheduled_time) : undefined,
+    });
     const updated = data(await db.from("studio_posts").update({
       ...patch, sheet_dirty: true, revision: body.revision + 1, retry_after: new Date().toISOString(), last_error: null,
     }).eq("workspace_id", workspace).eq("id", id).eq("revision", body.revision).is("lease_until", null)
-      .is("sending_since", null).neq("status", "Published").select("id").maybeSingle());
-    need(updated, "Bài đang đồng bộ, đã đăng hoặc vừa đổi trên thiết bị khác. Tải lại rồi thử lại.", 409);
+      .is("sending_since", null).not("status", "in", `(${refuse.join(",")})`).select("id").maybeSingle());
+    need(updated, "Bài đang đồng bộ, đã đăng, đã hủy hoặc vừa đổi trên thiết bị khác. Tải lại rồi thử lại.", 409);
     syncSoon(workspace);
     return reply({ status: "ok" });
   } catch (error) {

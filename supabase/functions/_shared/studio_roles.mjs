@@ -3,7 +3,7 @@
 
 // Actions that change data or spend Claude credit. Viewers may only `read`.
 export const WRITE_ACTIONS = [
-  "save", "approve_post", "reschedule_post", "mark_published",
+  "save", "approve_post", "edit_post", "reschedule_post", "cancel_post", "mark_published",
   "generate_plan", "rewrite_caption", "analyze_image",
 ];
 

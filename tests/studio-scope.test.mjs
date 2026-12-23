@@ -126,10 +126,11 @@ test('the javis_ingest branch keeps its own shop check, before it writes', () =>
 test('no write action can run before writer() has checked the member', () => {
   const writerCall = api.indexOf('const role = await writer(');
   assert.ok(writerCall > 0);
-  for (const action of ['"save"', '"approve_post"', '"reschedule_post"', '"mark_published"', '"analyze_image"']) {
+  for (const action of ['"save"', '"approve_post"', '"reschedule_post"', '"edit_post"', '"analyze_image"']) {
     const first = api.indexOf('body.action === ' + action);
     assert.ok(first > writerCall, action + ' is handled before writer()');
   }
+  assert.ok(api.indexOf('POST_CHANGES.includes(body.action)') > writerCall, 'post changes are handled before writer()');
 });
 
 test('approve_post tells a shop without the bridge that its posts do not sync', () => {

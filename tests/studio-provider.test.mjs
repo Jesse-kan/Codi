@@ -323,7 +323,8 @@ test('analyzeImage refuses a typed link for Gemini before it signs or fetches an
   assert.ok(body.indexOf('imagePlan(provider') < body.indexOf('ownImage('));
   // the only fetch that is not a model call is ownImage(), and it is fed a link this server just signed
   const fetches = [...api.matchAll(/await fetch\(/g)].length;
-  assert.equal(fetches, 4, 'sheets, telegram, model call, own image: no new fetch of a user-supplied address');
+  // (the Sheets call lives in _shared/studio_sheets.mjs and only accepts script.google.com)
+  assert.equal(fetches, 3, 'telegram, model call, own image: no new fetch of a user-supplied address');
   const own = api.slice(api.indexOf('async function ownImage'), api.indexOf('async function analyzeImage'));
   assert.match(own, /isOwnStorageUrl\(link, env\("SUPABASE_URL"\)\)/);
   assert.match(own, /redirect: "error"/);

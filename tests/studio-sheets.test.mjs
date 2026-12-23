@@ -88,5 +88,14 @@ test('each failure names its cause without leaking the address or the key', asyn
 });
 
 test('drain sends due reminders before touching Sheets', () => {
-  assert.ok(read('supabase/functions/studio-api/index.ts').includes('? ["telegram", "sheet"] : ["sheet"]'));
+  assert.ok(read('supabase/functions/studio-api/index.ts').includes('? ["telegram", "sheet"] : ["sheet"])'));
+});
+
+test('every change to a post is written to Sheets right away, only for the bridge shop, and never sends a reminder', () => {
+  const api = read('supabase/functions/studio-api/index.ts');
+  assert.match(api, /synced\) EdgeRuntime\.waitUntil\(drain\(\["sheet"\]\)\.catch/);
+  const handler = api.slice(api.indexOf('body.action === "approve_post"'));
+  assert.equal(handler.split('syncSoon(workspace);').length - 1, 2);
+  assert.ok(handler.indexOf('syncSoon(workspace);') > handler.indexOf('.upsert('));
+  assert.ok(handler.lastIndexOf('syncSoon(workspace);') > handler.indexOf('need(updated,'));
 });

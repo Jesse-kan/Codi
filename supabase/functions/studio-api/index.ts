@@ -135,10 +135,10 @@ async function telegram(post: Post) {
   }
 }
 
-async function drain() {
+async function drain(only?: string[]) {
   need(env("STUDIO_SHEETS_URL") && env("STUDIO_SHEETS_TOKEN"), "Chưa cấu hình cầu nối Google Sheets.", 503);
   // Telegram first: a failed Sheets write pushes retry_after forward, which would hide a due post from the reminder.
-  const jobs = env("STUDIO_TELEGRAM_TOKEN") && env("STUDIO_TELEGRAM_CHAT") ? ["telegram", "sheet"] : ["sheet"];
+  const jobs = only || (env("STUDIO_TELEGRAM_TOKEN") && env("STUDIO_TELEGRAM_CHAT") ? ["telegram", "sheet"] : ["sheet"]);
   const outcome = { sheet: 0, telegram: 0, failed: 0 };
   for (const job of jobs) {
     const batch = data(await db.rpc("studio_claim", { shop: bridgeWorkspace(), job })) as Post[];
@@ -168,6 +168,13 @@ async function drain() {
     }));
   }
   return outcome;
+}
+
+// Writes to Sheets right after a change, without making the user wait. The post is already saved and marked sheet_dirty,
+// so anything missed here (Google down, another write in progress) is picked up by the next studio-tick.
+declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void };
+function syncSoon(workspace: string) {
+  if (syncNote(workspace, bridgeWorkspace()).synced) EdgeRuntime.waitUntil(drain(["sheet"]).catch(() => {}));
 }
 
 async function writer(req: Request, workspace: string) {
@@ -399,6 +406,7 @@ Deno.serve(async (req) => {
       }, { onConflict: "workspace_id,id", ignoreDuplicates: true }));
       // Only the configured shop has the Sheets/Telegram bridge. For any other shop say so instead of promising a sync.
       const note = syncNote(workspace, bridgeWorkspace());
+      syncSoon(workspace);
       return reply({ status: "ok", message: note.message, synced: note.synced });
     }
 
@@ -411,6 +419,7 @@ Deno.serve(async (req) => {
     }).eq("workspace_id", workspace).eq("id", id).eq("revision", body.revision).is("lease_until", null)
       .is("sending_since", null).neq("status", "Published").select("id").maybeSingle());
     need(updated, "Bài đang đồng bộ, đã đăng hoặc vừa đổi trên thiết bị khác. Tải lại rồi thử lại.", 409);
+    syncSoon(workspace);
     return reply({ status: "ok" });
   } catch (error) {
     return error instanceof InputError

@@ -32,13 +32,13 @@ export function bumpOrderCode(code) {
   return m ? 'CD-' + String(parseInt(m[1], 10) + 1).padStart(3, '0') : null;
 }
 
-export const emptyItem = () => ({ name: '', variant: '', qty: '1', unitPrice: '', shipFee: '0', feeType: 'vnd', feeVal: '0', imagePath: null });
+export const emptyItem = () => ({ name: '', variant: '', qty: '1', unitPrice: '', shipFee: '0', feeType: 'vnd', feeVal: '0', imagePath: null, productId: '' });
 
 export function newOrderForm({ code = '', defaultPct = 50, policy = '', currency = 'CNY', rate = '', today = todayVn() } = {}) {
   return {
     orderCode: code, customerName: '', customerPhone: '', eta: '', notes: '', policy: str(policy),
     orderedAt: today, leadDays: String(DEFAULT_LEAD_DAYS),
-    currency, rate: str(rate), depositPct: String(defaultPct ?? 50), items: [emptyItem()], tracking: [],
+    currency, rate: str(rate), depositPct: String(defaultPct ?? 50), items: [emptyItem()], tracking: [], source: '', sourceChannel: '',
   };
 }
 
@@ -50,8 +50,9 @@ export function orderToForm(o) {
     rate: o.exchange_rate > 0 ? formatRateInput(o.exchange_rate) : '', depositPct: String(o.deposit_pct ?? 50),
     items: (o.items ?? []).map((i) => ({
       name: str(i.name), variant: str(i.variant), qty: str(i.qty ?? 1), unitPrice: str(i.unit_price), shipFee: str(i.ship_fee ?? 0),
-      feeType: i.fee_type === 'pct' ? 'pct' : 'vnd', feeVal: str(i.fee_val ?? 0), imagePath: i.image_path ?? null,
+      feeType: i.fee_type === 'pct' ? 'pct' : 'vnd', feeVal: str(i.fee_val ?? 0), imagePath: i.image_path ?? null, productId: str(i.product_id),
     })),
+    source: o.source_kind === 'post' ? 'post:' + o.source_post_id : str(o.source_kind), sourceChannel: str(o.source_channel),
     tracking: (o.tracking ?? []).map((t) => ({ leg: t.leg, code: str(t.code), carrier: str(t.carrier), note: t.note ?? null })),
   };
 }
@@ -124,6 +125,15 @@ export function validateForm(f, { moneyLocked = false, rateLocked = false } = {}
 
 const nz = (s) => str(s).trim() || null;
 
+/** Where the customer came from (form.source: '' | 'other' | 'post:<id>') and the wardrobe product of each line. */
+export function sourcePayload(f) {
+  const post = str(f.source).startsWith('post:') ? f.source.slice(5) : null;
+  return {
+    kind: post ? 'post' : nz(f.source), post_id: post, channel: post ? nz(f.sourceChannel) : null,
+    products: (f.items ?? []).map((it) => nz(it.productId)),
+  };
+}
+
 /**
  * save_order payload (snake_case). `rateLocked` drops currency/exchange_rate, `moneyLocked` (a payment exists)
  * drops everything the RPC freezes (items, sale_price, profit, deposit_pct), so a lock never trips on a no-op save.
@@ -138,6 +148,7 @@ export function buildOrderPayload(f, { id = null, rateLocked = false, moneyLocke
     ordered_at: str(f.orderedAt).trim(), lead_days: str(f.leadDays).trim() ? Number(str(f.leadDays).trim()) : null,
     tracking: (f.tracking ?? []).filter((x) => str(x.code).trim())
       .map((x) => ({ leg: x.leg, code: str(x.code).trim(), carrier: nz(x.carrier), note: x.note ?? null })),
+    source: sourcePayload(f),
   };
   if (id) p.id = id;
   if (!rateLocked) { p.currency = f.currency; p.exchange_rate = rate; }
@@ -213,4 +224,28 @@ export function editorErrorText(e, { shipLocked = false } = {}) {
 export function shareText({ customerName, orderCode, url }) {
   const name = str(customerName).trim() || 'bạn';
   return `Chào ${name}, shop gửi link theo dõi đơn ${orderCode}: ${url}`;
+}
+
+/**
+ * After the owner changes the source or a line's product: keep only a channel the post ran on, fill the obvious ones.
+ * `posts` are the choices from order_source_options.
+ */
+export function settleSource(form, posts = []) {
+  const id = str(form.source).startsWith('post:') ? form.source.slice(5) : null;
+  if (!id) return { ...form, sourceChannel: '' };
+  const post = posts.find((p) => p.id === id);
+  if (!post) return form;
+  const channels = post.channels ?? [], only = post.product_ids?.length === 1 && form.items.length === 1 && !form.items[0].productId;
+  return {
+    ...form,
+    sourceChannel: channels.includes(form.sourceChannel) ? form.sourceChannel : channels.length === 1 ? channels[0] : '',
+    items: only ? [{ ...form.items[0], productId: post.product_ids[0] }] : form.items,
+  };
+}
+
+/** Posts that show a product of this order come first. */
+export function splitPosts(form, posts = []) {
+  const picked = new Set(form.items.map((i) => i.productId).filter(Boolean));
+  const hit = (p) => (p.product_ids ?? []).some((id) => picked.has(id));
+  return { match: posts.filter(hit), rest: posts.filter((p) => !hit(p)) };
 }

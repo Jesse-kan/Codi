@@ -116,7 +116,7 @@ body:not([data-mode='app']) nav#tabbar {
 }
 .codi-links {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin: 0 0 14px;
 }

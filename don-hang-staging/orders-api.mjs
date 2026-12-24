@@ -72,6 +72,7 @@ const MESSAGES = {
   ENTRY_CONFLICT: 'Giao dịch đã thay đổi. Tải lại sổ để kiểm tra.',
   INVALID_PERIOD: 'Chọn kỳ báo cáo tối đa 366 ngày.',
   INVALID_ENTRY: 'Kiểm tra ngày và số tiền của giao dịch.',
+  INVALID_SOURCE: 'Bài hoặc món đã chọn không còn dùng được. Tải lại rồi chọn lại.',
   NO_WORKSPACE: 'Chưa chọn cửa hàng.',
 };
 
@@ -124,8 +125,8 @@ function searchPattern(q) {
   return clean ? `*${clean}*` : '';
 }
 
-const ORDER_COLUMNS = 'id,workspace_id,order_code,customer_name,customer_phone,eta,notes,policy,currency,exchange_rate,rate_locked,sale_price,profit,deposit_pct,vn_ship,status,tracking_step,customer_token,version,updated_by,created_at,updated_at,ordered_at,lead_days,due_date';
-const ITEM_COLUMNS = 'id,position,name,variant,qty,unit_price,ship_fee,fee_type,fee_val,subtotal_vnd,image_path';
+const ORDER_COLUMNS = 'id,workspace_id,order_code,customer_name,customer_phone,eta,notes,policy,currency,exchange_rate,rate_locked,sale_price,profit,deposit_pct,vn_ship,status,tracking_step,customer_token,version,updated_by,created_at,updated_at,ordered_at,lead_days,due_date,source_kind,source_post_id,source_channel';
+const ITEM_COLUMNS = 'id,position,name,variant,qty,unit_price,ship_fee,fee_type,fee_val,subtotal_vnd,image_path,product_id';
 const TRACKING_COLUMNS = 'id,leg,code,carrier,note';
 const PAYMENT_COLUMNS = 'id,kind,amount,confirmed_by,confirmed_at';
 const REPORT_COLUMNS = 'id,kind,amount,status,created_at';
@@ -345,6 +346,21 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     return v;
   }
 
+  // ---- which post brought the order
+  const orderSourceOptions = ({ workspaceId, keep = null }) => rpc('order_source_options', { p_workspace: workspaceId, p_keep: keep });
+  const setOrderSource = ({ orderId, source, expectedVersion }) =>
+    rpc('set_order_source', { p_order: orderId, p_expected_version: expectedVersion, p_source: source });
+  async function postResults(workspaceId, start, end) {
+    await requireWorkspace(workspaceId);
+    return rpc('post_results', { p_workspace: workspaceId, p_start: start, p_end: end });
+  }
+  // Likes and comments, read live from Meta. {postId: {FB: {likes, comments, shares} | null, IG: ...}}
+  async function postStats(workspaceId, postIds) {
+    const { data, error } = await (await getClient()).functions.invoke('studio-api', { body: { action: 'post_stats', workspace_id: workspaceId, post_ids: postIds } });
+    if (error || !data?.stats) throw new OrdersApiError('STATS_FAILED', 'Chưa đọc được lượt thích, bình luận từ Meta.');
+    return data.stats;
+  }
+
   const saveOrder = ({ workspaceId, order, expectedVersion = null }) =>
     rpc('save_order', { p_workspace: workspaceId, p_order: order, p_expected_version: expectedVersion ?? null });
   const confirmDeposit = ({ orderId, amount, expectedVersion }) =>
@@ -465,6 +481,7 @@ export function createOrdersApi({ client, storage, config, location, fetchImpl }
     session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
     listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
     listOpenReports, getSettings, getFxData, latestActivity,
+    orderSourceOptions, setOrderSource, postResults, postStats,
     financeReport, saveFinanceEntry, saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
     rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
     customerLinkUrl: (token, base) => customerLinkUrl(token, base, here()),
@@ -478,6 +495,7 @@ export const {
   session, signOut, onSignedOut, listWorkspaces, activeWorkspace, setActiveWorkspace,
   listOrders, getOrder, todayCounts, listOrdersToCheck, aiDraft, subscribe, telegramTest,
   listOpenReports, getSettings, getFxData, latestActivity,
+  orderSourceOptions, setOrderSource, postResults, postStats,
   financeReport, saveFinanceEntry, saveOrder, confirmDeposit, setStep, confirmSettlement, completeOrder, cancelOrder,
   rotateCustomerLink, dismissReport, saveSettings, setFxOverride, importLegacyOrders, uploadOrderImage,
 } = defaultApi;

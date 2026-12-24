@@ -129,7 +129,8 @@
     #tab-settings>[data-skip], #studio-nav>[hidden], #settings-back[hidden] {display:none!important}
     .post-nav {display:flex;gap:5px;background:#eaeaf3;border-radius:14px;padding:4px}
     .post-nav button {flex:1;min-height:44px;font-size:14px;font-weight:650}
-    #tab-drafts .post-nav button:first-child,#tab-schedule .post-nav button:last-child{background:white;border-radius:11px;color:#5843cf}
+    .post-nav a:not([hidden]) {flex:1;min-height:44px;font-size:14px;font-weight:650;display:grid;place-items:center}
+    #tab-drafts .post-nav button:first-child,#tab-schedule .post-nav button:last-of-type{background:white;border-radius:11px;color:#5843cf}
   </style>
   <link rel="stylesheet" href="./social.css">
   <script type="module" src="./social-ui.mjs"></script>
@@ -206,7 +207,7 @@
 
     <!-- ==================== TAB 2: DUYỆT BÀI ==================== -->
     <section id="tab-drafts" class="tab-screen hidden p-4 space-y-4 animate-screen">
-      <div class="post-nav"><button onclick="switchTab('drafts')">Duyệt bài</button><button onclick="switchTab('schedule')">Lịch đăng</button></div>
+      <div class="post-nav"><button onclick="switchTab('drafts')">Duyệt bài</button><button onclick="switchTab('schedule')">Lịch đăng</button><a data-owner-only href="../don-hang-staging/#/hieu-qua">Hiệu quả</a></div>
       <!-- Screen Header -->
       <div class="flex items-center justify-between">
         <div>
@@ -235,7 +236,7 @@
 
     <!-- ==================== TAB 3: LỊCH ĐĂNG ==================== -->
     <section id="tab-schedule" class="tab-screen hidden p-4 space-y-4 animate-screen">
-      <div class="post-nav"><button onclick="switchTab('drafts')">Duyệt bài</button><button onclick="switchTab('schedule')">Lịch đăng</button></div>
+      <div class="post-nav"><button onclick="switchTab('drafts')">Duyệt bài</button><button onclick="switchTab('schedule')">Lịch đăng</button><a data-owner-only href="../don-hang-staging/#/hieu-qua">Hiệu quả</a></div>
       <!-- Screen Header -->
       <div class="flex items-center justify-between">
         <div>

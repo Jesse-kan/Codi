@@ -100,7 +100,7 @@ test('orderToForm round-trips an RPC order json (rate vi-VN, nulls -> empty stri
   assert.equal(f.customerName, '');
   assert.equal(f.rate, '165,5');
   assert.equal(f.depositPct, '60');
-  assert.deepEqual(f.items[0], { name: 'A', variant: '', qty: '2', unitPrice: '100.5', shipFee: '0', feeType: 'pct', feeVal: '10', imagePath: null });
+  assert.deepEqual(f.items[0], { name: 'A', variant: '', qty: '2', unitPrice: '100.5', shipFee: '0', feeType: 'pct', feeVal: '10', imagePath: null, productId: '' });
   assert.deepEqual(f.tracking[0], { leg: 'intl', code: 'X', carrier: '', note: null });
 });
 
@@ -204,4 +204,27 @@ test('Orders page does not clamp the shown deposit percent to the old 50% floor'
   const html = readFileSync(new URL('../don-hang-staging/index.html', import.meta.url), 'utf8');
   assert.ok(!/Math\.max\(50\b/.test(html), 'a 50 clamp is back in index.html');
   assert.match(html, /sum-pct'\)\.textContent = String\(Math\.min\(100, Math\.max\(MIN_DEPOSIT_PCT/);
+});
+
+test('order source: form round trip, payload shape, and money-locked orders still carry it', async () => {
+  const { sourcePayload } = await import('../don-hang-staging/editor.mjs');
+  const f = orderToForm({ currency: 'VND', source_kind: 'post', source_post_id: 'p1', source_channel: 'IG', items: [{ name: 'A', product_id: 'k1' }, { name: 'B' }] });
+  assert.equal(f.source, 'post:p1');
+  const want = { kind: 'post', post_id: 'p1', channel: 'IG', products: ['k1', null] };
+  assert.deepEqual(sourcePayload(f), want);
+  assert.deepEqual(buildOrderPayload(f, { id: 'x', moneyLocked: true, rateLocked: true }).source, want);
+  assert.deepEqual(sourcePayload({ ...f, source: 'other' }), { kind: 'other', post_id: null, channel: null, products: ['k1', null] });
+  assert.equal(sourcePayload({ ...f, source: '' }).kind, null);
+});
+
+test('settleSource fills the only channel and product, drops a channel the post did not use; splitPosts puts matches first', async () => {
+  const { settleSource, splitPosts } = await import('../don-hang-staging/editor.mjs');
+  const posts = [{ id: 'a', channels: ['FB'], product_ids: ['k1'] }, { id: 'b', channels: ['FB', 'IG'], product_ids: ['k1', 'k2'] }];
+  const one = settleSource({ source: 'post:a', sourceChannel: 'IG', items: [item({ productId: '' })] }, posts);
+  assert.equal(one.sourceChannel, 'FB'); assert.equal(one.items[0].productId, 'k1');
+  const two = settleSource({ source: 'post:b', sourceChannel: 'Threads', items: [item({ productId: '' })] }, posts);
+  assert.equal(two.sourceChannel, ''); assert.equal(two.items[0].productId, '');
+  assert.equal(settleSource({ source: 'post:a', sourceChannel: '', items: [item({ productId: 'k9' })] }, posts).items[0].productId, 'k9');
+  assert.equal(settleSource({ source: 'other', sourceChannel: 'FB', items: [] }, posts).sourceChannel, '');
+  assert.deepEqual(splitPosts({ items: [{ productId: 'k2' }] }, posts).match.map((p) => p.id), ['b']);
 });

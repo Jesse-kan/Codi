@@ -140,6 +140,11 @@
     .pill { min-height:44px; min-width:64px; padding:0 14px; border-radius:999px; border:1px solid var(--line); background:#fff; font-weight:700; cursor:pointer; }
     .pill[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
     .pill:disabled { opacity:.55; cursor:not-allowed; }
+    .rs-good { background:#dcfce7; color:var(--ok); } .rs-wait { background:#fef3c7; color:#92400e; }
+    .rs-warn { background:#ffe4d6; color:#9a3412; } .rs-none { background:#e2e8f0; color:var(--muted); }
+    .rs-nums { display:flex; flex-wrap:wrap; gap:4px 16px; } .rs-list { margin:0; padding-left:18px; list-style:disc; } .rs-list li + li { margin-top:6px; }
+    .rs-kind { padding:8px 0; border-top:1px solid var(--line); } .rs-kind:first-of-type { border-top:0; }
+    .rs-rail { height:6px; border-radius:6px; background:var(--accent-soft); overflow:hidden; margin:6px 0; } .rs-rail i { display:block; height:100%; background:var(--accent); }
     .steps { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
     .stepbtn { min-height:52px; padding:6px 10px; border-radius:12px; border:1px solid var(--line); background:#fff; font-weight:600; font-size:13px; cursor:pointer; text-align:left; display:flex; align-items:center; gap:8px; }
     .stepbtn b { flex:0 0 auto; width:24px; height:24px; border-radius:50%; background:var(--line); color:var(--ink); display:inline-flex; align-items:center; justify-content:center; font-size:12px; }
@@ -248,6 +253,7 @@
   <script type="module">
     import { homeFinance, mountFinance } from './finance.mjs';
     import * as api from './orders-api.mjs';
+    import { mountResults } from './results.mjs';
     import {
       esc, STATUS_CHIPS, statusLabel, stepLabel, formatWhen, formatVnd, parseMoneyInput, formatRateInput, orderCardHtml, reportCardHtml, shortfallMessage, checkRowHtml,
     } from './view.mjs';
@@ -261,7 +267,7 @@
     } from '../shared/legacy.mjs';
     import {
       LEGS, bumpOrderCode, legLabel, nextOrderCode, emptyItem, newOrderForm, orderToForm, formRate, computeTotals, depositSummary, validateForm,
-      buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText, dueHint, MIN_DEPOSIT_PCT,
+      buildOrderPayload, orderActions, parseVnShip, stepAfterTap, historyLine, editorErrorText, shareText, dueHint, MIN_DEPOSIT_PCT, settleSource, sourcePayload, splitPosts,
     } from './editor.mjs';
 
     const { ConflictError, FloorError, SettlementError } = api;
@@ -369,7 +375,7 @@
           S.reload = setTimeout(() => { if (/^#\/(hom-nay|don-hang)/.test(location.hash) && !document.querySelector('dialog[open]')) route(); }, 400);
         });
       } catch { /* realtime is a nicety; manual reload still works */ }
-      if (!/^#\/(hom-nay|don-hang|tai-chinh|cai-dat|don\/.+)$/.test(location.hash)) history.replaceState(null, '', '#/hom-nay');
+      if (!/^#\/(hom-nay|don-hang|tai-chinh|hieu-qua|cai-dat|don\/.+)$/.test(location.hash)) history.replaceState(null, '', '#/hom-nay');
       route();
     }
 
@@ -378,6 +384,7 @@
       const h = location.hash;
       if (h === '#/don-hang') return { name: 'don-hang' };
       if (h === '#/tai-chinh') return { name: 'tai-chinh' };
+      if (h === '#/hieu-qua') return { name: 'hieu-qua' };
       if (h === '#/cai-dat') return { name: 'cai-dat' };
       if (h.startsWith('#/don/') && h.length > 6) { let id = h.slice(6); try { id = decodeURIComponent(id); } catch { /* keep raw */ } return { name: 'don', id }; }
       return { name: 'hom-nay' };
@@ -388,7 +395,7 @@
       const tk = ++S.nav;
       if (r.name !== 'don') E.dirty = false;
       document.querySelectorAll('.tab').forEach((a) => {
-        if (a.dataset.tab === r.name || (r.name === 'tai-chinh' && a.dataset.tab === 'hom-nay') || (r.name === 'don' && a.dataset.tab === 'don-hang')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        if (a.dataset.tab === r.name || (['tai-chinh', 'hieu-qua'].includes(r.name) && a.dataset.tab === 'hom-nay') || (r.name === 'don' && a.dataset.tab === 'don-hang')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       });
       document.body.dataset.nofab = (r.name === 'hom-nay' || r.name === 'don-hang') ? '0' : '1';
       try {
@@ -397,6 +404,10 @@
         else if (r.name === 'tai-chinh') {
           screen.innerHTML = '<div id="finance"></div>';
           await mountFinance($('finance'), api, S.ws.id, toast);
+        }
+        else if (r.name === 'hieu-qua') {
+          screen.innerHTML = '<div id="results" class="stack"></div>';
+          await mountResults($('results'), api, S.ws.id, errText);
         }
         else if (r.name === 'cai-dat') await renderSettings(tk);
         else await renderEditor(r.id, tk);
@@ -411,7 +422,7 @@
     window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
     // ------------------------------------------------------------ Order editor (#/don/moi, #/don/<id>)
-    const E = { order: null, form: null, fx: null, dirty: false, L: null };
+    const E = { order: null, form: null, fx: null, dirty: false, L: null, src: null };
     const FIELD_ATTR = (v) => esc(v ?? '');
     const fmtRateHint = (n) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 4 });
 
@@ -437,9 +448,10 @@
         form = orderToForm(order);
       }
       if (tk !== S.nav) return;
-      Object.assign(E, { order, form, fx, dirty: false });
+      Object.assign(E, { order, form, fx, dirty: false, src: null });
       E.L = lockState();
       drawEditor();
+      loadSource(tk);
     }
     function lockState() {
       const a = E.order ? orderActions(E.order) : null;
@@ -547,6 +559,8 @@
             <label class="field">Chính sách cọc (hiện trên link khách)<textarea class="input" data-f="policy"${d}>${esc(f.policy)}</textarea></label>
           </section>
 
+          <section class="card" aria-label="Khách đến từ bài nào" id="ed-source"></section>
+
           <section class="card" aria-label="Mức cọc và tổng kết">
             <h2 class="sec-title">Mức cọc (tối thiểu ${MIN_DEPOSIT_PCT}%)</h2>
             <div class="pills" role="group" aria-label="Chọn nhanh mức cọc">${pctBtns}</div>
@@ -573,6 +587,7 @@
         ${isNew ? '' : '<div class="stack" id="ed-more"></div>'}
       </div>`;
       drawTracking();
+      drawSource();
       updateDerived();
       refreshRateHint();
       wireEditor();
@@ -635,6 +650,42 @@
         } catch (ex) { err.textContent = errText(ex); }
       });
     });
+    // ---- which post brought the customer. Bookkeeping only: it stays editable after payment, and a failed list never blocks the order.
+    async function loadSource(tk) {
+      E.src = null; drawSource();
+      let src;
+      try { src = await api.orderSourceOptions({ workspaceId: S.ws.id, keep: E.order?.source_post_id ?? null }); }
+      catch { src = { error: true }; }
+      if (tk !== S.nav || !$('ed-source')) return;
+      E.src = src; drawSource();
+    }
+    function drawSource() {
+      const box = $('ed-source'), f = E.form, src = E.src;
+      if (!box) return;
+      const head = '<h2 class="sec-title">Khách đến từ bài nào</h2>';
+      if (!src) { box.innerHTML = head + '<p class="muted small">Đang tải danh sách bài...</p>'; return; }
+      if (src.error) { box.innerHTML = head + '<p class="muted small">Chưa tải được danh sách bài. Vẫn lưu đơn bình thường, nguồn đã ghi trước đó được giữ nguyên.</p><button type="button" class="btn btn-ghost" data-act="src-retry">Tải lại danh sách bài</button>'; return; }
+      const opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+      const label = (p) => { const [y, m, d] = new Date(Date.parse(p.at) + 7 * 3600000).toISOString().slice(0, 10).split('-'); return `${d}/${m}/${y.slice(2)} · ${[p.line, String(p.caption ?? '').trim().split('\n')[0].slice(0, 50)].filter(Boolean).join(' · ')}`; };
+      const posts = (list) => list.map((p) => opt('post:' + p.id, label(p), f.source === 'post:' + p.id)).join('');
+      const { match, rest } = splitPosts(f, src.posts), post = src.posts.find((p) => 'post:' + p.id === f.source);
+      const channels = post?.channels ?? [], channelNames = { FB: 'Facebook', IG: 'Instagram', Threads: 'Threads' };
+      box.innerHTML = head + `<label class="field">Nguồn đơn<select class="input" data-f="source">
+          ${opt('', 'Chưa ghi', !f.source)}${opt('other', 'Không từ bài đăng (khách quen, giới thiệu...)', f.source === 'other')}
+          ${f.source.startsWith('post:') && !post ? opt(f.source, 'Bài đang gắn', true) : ''}
+          ${match.length ? `<optgroup label="Bài có món này">${posts(match)}</optgroup><optgroup label="Bài khác">${posts(rest)}</optgroup>` : posts(rest)}</select></label>
+        ${src.posts.length ? '' : '<p class="muted small">Chưa có bài nào đã đăng để chọn.</p>'}
+        ${channels.length > 1 ? `<label class="field">Khách thấy bài ở kênh nào<select class="input" data-f="sourceChannel">${opt('', 'Không rõ', !f.sourceChannel)}${channels.map((c) => opt(c, channelNames[c] ?? c, f.sourceChannel === c)).join('')}</select></label>` : ''}
+        ${src.products.length ? f.items.map((it, i) => `<label class="field"><span>Món #${i + 1}${it.name ? ' · ' + esc(it.name) : ''} là món nào trong Kho đồ</span><select class="input" data-it="${i}" data-f="productId">
+          ${opt('', 'Chưa chọn', !it.productId)}${it.productId && !src.products.some((p) => p.id === it.productId) ? opt(it.productId, 'Món đã xóa khỏi Kho đồ', true) : ''}${src.products.map((p) => opt(p.id, p.name, it.productId === p.id)).join('')}</select></label>`).join('') : '<p class="muted small">Kho đồ chưa có món nào để gắn.</p>'}
+        ${E.L.readOnly ? '<button type="button" class="btn btn-primary" data-act="src-save">Lưu nguồn đơn</button>' : ''}`;
+    }
+    function sourceChanged(select) {
+      const same = select.dataset.it === undefined ? `[data-f="${select.dataset.f}"]` : `[data-it="${select.dataset.it}"][data-f="productId"]`;
+      if (select.dataset.f === 'source') E.form = settleSource(E.form, E.src.posts);
+      drawSource();
+      $('ed-source').querySelector(same)?.focus();
+    }
     function drawTracking() {
       const box = $('ed-trk');
       box.innerHTML = E.form.tracking.length ? E.form.tracking.map(trackHtml).join('') : '<p class="muted small">Chưa có mã vận đơn.</p>';
@@ -681,6 +732,7 @@
         else E.form[k] = t.value;
         t.classList.remove('needs');
         E.dirty = true;
+        if (t.closest('#ed-source')) { sourceChanged(t); return; }
         $('ed-error').textContent = '';
         if (k === 'currency') {
           if (t.value === 'VND') E.form.rate = '1';
@@ -699,16 +751,22 @@
         const b = e.target.closest('button[data-act]');
         if (!b || b.disabled) return;
         const act = b.dataset.act;
-        if (act === 'add-item') { E.form.items.push(emptyItem()); E.dirty = true; $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
-        else if (act === 'rm-item') { E.form.items.splice(Number(b.dataset.it), 1); E.dirty = true; $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
+        if (act === 'add-item') { E.form.items.push(emptyItem()); E.dirty = true; drawSource(); $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
+        else if (act === 'rm-item') { E.form.items.splice(Number(b.dataset.it), 1); E.dirty = true; drawSource(); $('ed-items').innerHTML = E.form.items.map(itemHtml).join(''); updateDerived(); }
         else if (act === 'add-trk') { E.form.tracking.push({ leg: 'cn', code: '', carrier: '', note: null }); E.dirty = true; drawTracking(); const c = document.querySelectorAll('#ed-trk [data-f="code"]'); c[c.length - 1]?.focus(); }
         else if (act === 'rm-trk') { E.form.tracking.splice(Number(b.dataset.tr), 1); E.dirty = true; drawTracking(); }
+        else if (act === 'src-retry') loadSource(S.nav);
+        else if (act === 'src-save') saveSource(b);
         else if (act === 'pct') { E.form.depositPct = b.dataset.pct; E.dirty = true; $('ed-error').textContent = ''; root.querySelector('input[data-f="depositPct"]').value = b.dataset.pct; updateDerived(); }
       });
       $('ed-form').addEventListener('submit', (e) => { e.preventDefault(); const b = $('ed-save'); if (b) saveEditor(b); });
       $('ed-reload').addEventListener('click', () => route());
     }
 
+    const saveSource = (b) => act(b, async () => {
+      await api.setOrderSource({ orderId: E.order.id, source: sourcePayload(E.form), expectedVersion: E.order.version });
+      E.dirty = false;
+    }, 'Đã lưu nguồn đơn.');
     function showConflict(ex) {
       $('ed-conflict-text').textContent = `Đơn vừa được ${ex.by || 'người khác'} cập nhật. Tải lại bản mới để tiếp tục; các chỉnh sửa chưa lưu của bạn sẽ mất.`;
       $('ed-conflict').classList.remove('hidden');
@@ -953,7 +1011,7 @@
       screen.innerHTML = `
         <a class="codi-fin-link" href="#/tai-chinh"><b>Tài chính tháng này <span>Xem báo cáo ›</span></b>
           <span id="finance-month">Đang tải thu chi…</span></a>
-        <div class="codi-links"><a href="../studio-staging/#/kho-do">Kho đồ</a><a href="../studio-staging/#/bai-viet">Duyệt bài</a><a href="../studio-staging/#/lich-dang">Lịch đăng</a></div>
+        <div class="codi-links"><a href="../studio-staging/#/kho-do">Kho đồ</a><a href="../studio-staging/#/bai-viet">Duyệt bài</a><a href="../studio-staging/#/lich-dang">Lịch đăng</a><a href="#/hieu-qua">Hiệu quả bài</a></div>
         <section aria-label="Việc cần làm" class="tiles">
           ${tile(counts.reportsOpen, 'Chờ xác nhận tiền', counts.reportsOpen > 0)}
           ${tile(counts.toOrder, 'Cần đặt hàng', false)}

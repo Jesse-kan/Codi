@@ -13,6 +13,7 @@ import {
 } from "../_shared/studio_provider.mjs";
 import { POST_CHANGES, postChange, sheetStatus } from "../_shared/studio_post_change.mjs";
 import { LATE_MS, connectionProblem, contentProblem, current, outcome, publish } from "../_shared/studio_publish.mjs";
+import { readStats } from "../_shared/studio_stats.mjs";
 import { open } from "../_shared/studio_connect.mjs";
 import { SheetError, sendToSheet } from "../_shared/studio_sheets.mjs";
 import { WORKSPACE_ID_PATTERN, ingestScope, memberDecision, syncNote } from "../_shared/studio_scope.mjs";
@@ -404,6 +405,27 @@ async function shopProvider(workspace: string) {
   return !error && normalizeProvider(row?.ai_provider) || DEFAULT_PROVIDER;
 }
 
+// Live likes and comments of posts CODI published itself. Read only; a channel that cannot be read is null.
+async function postStats(workspace: string, ids: string[]) {
+  const [rows, accounts] = await Promise.all([
+    db.from("studio_publications").select("post_id,channel,account_id,remote_id").eq("workspace_id", workspace)
+      .in("post_id", ids).in("channel", ["FB", "IG"]).eq("state", "published").not("remote_id", "is", null),
+    db.from("studio_connections").select("channel,account_id,token_box").eq("workspace_id", workspace).eq("status", "ok"),
+  ]);
+  const tokens = new Map<string, string>();
+  for (const c of data(accounts) || []) {
+    const key = [workspace, c.channel, c.account_id].join(":");
+    try { tokens.set(key, await open(env("STUDIO_CONNECT_KEY"), key, c.token_box)); } catch { /* reconnect needed: shown as no data */ }
+  }
+  const stats: Record<string, Record<string, unknown>> = {};
+  await Promise.all((data(rows) || []).map(async (r) => {
+    const token = tokens.get([workspace, r.channel, r.account_id].join(":"));
+    const read = token ? await readStats({ channel: r.channel, id: r.remote_id, token }) : null;
+    (stats[r.post_id] ||= {})[r.channel] = read;
+  }));
+  return stats;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   try {
@@ -469,6 +491,11 @@ Deno.serve(async (req) => {
     }
     const refusal = writeRefusal(role, String(body.action));
     need(!refusal, refusal as string, 403);
+    if (body.action === "post_stats") {
+      need(role === "owner", "Chỉ chủ shop xem được số liệu bài đăng.", 403);
+      need(Array.isArray(body.post_ids) && body.post_ids.length <= 30, "Danh sách bài không hợp lệ.");
+      return reply({ status: "ok", stats: await postStats(workspace, body.post_ids.map(postId)) });
+    }
 
     if (body.action === "save") {
       const snapshot = body.state;

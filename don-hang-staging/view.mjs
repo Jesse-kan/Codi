@@ -24,7 +24,7 @@ export const stepLabel = (n) => STEP_LABELS[Number.isInteger(n) && n >= 0 && n <
 export const ACTION_LABELS = {
   created: 'tạo đơn', edited: 'sửa đơn', deposit_confirmed: 'xác nhận cọc', step_changed: 'đổi bước',
   settlement_confirmed: 'xác nhận tất toán', completed: 'hoàn tất', cancelled: 'hủy đơn',
-  link_rotated: 'đổi link khách', report_dismissed: 'bỏ báo chuyển khoản', deposit_pct_chosen: 'khách chọn mức cọc',
+  link_rotated: 'đổi link khách', report_dismissed: 'bỏ báo chuyển khoản', source_set: 'ghi nguồn đơn', deposit_pct_chosen: 'khách chọn mức cọc',
 };
 export const actionLabel = (code) => ACTION_LABELS[code] ?? 'cập nhật';
 
